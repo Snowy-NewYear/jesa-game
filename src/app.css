@@ -1,0 +1,74 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* 넓은 화면에서 게임 바깥 여백: 겨울밤 기와 무늬 */
+  background: #2e3346 repeating-linear-gradient(45deg, #333950 0 6px, #2e3346 6px 12px);
+  color: #f6f1e7;
+}
+
+.app-menu {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  font-family: 'Galmuri11', system-ui, sans-serif;
+}
+.app-menu__card {
+  width: min(100%, 320px);
+  display: grid;
+  gap: 12px;
+  padding: 20px 16px;
+  background: #f6f1e7;
+  color: #3b3149;
+  border: 3px solid #3b3149;
+  box-shadow: 5px 5px 0 #1f1a28, inset -3px -3px 0 #e2d8c6;
+}
+.app-menu__eyebrow {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: #9b3f3a;
+}
+.app-menu__title {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+.app-menu__btn {
+  font: inherit;
+  font-size: 15px;
+  padding: 12px 14px;
+  color: #f6f1e7;
+  background: #c8574f;
+  border: 2px solid #3b3149;
+  border-radius: 0;
+  box-shadow: 0 4px 0 #3b3149, inset -2px -2px 0 #9b3f3a;
+  cursor: pointer;
+}
+.app-menu__btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #3b3149, inset -2px -2px 0 #9b3f3a;
+}
+
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  background: #3b3149;
+  color: #f6f1e7;
+  border: 2px solid #f6f1e7;
+  font-family: 'Galmuri11', system-ui, sans-serif;
+  font-size: 13px;
+  white-space: nowrap;
+  z-index: 10;
+}
