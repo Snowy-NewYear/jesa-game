@@ -1,0 +1,706 @@
+/* 엄마 몰래 전 집어먹기 — 눈꽃마을 UI 톤으로 통일 (kite.css · jeon.css 위에 마지막으로 얹는다)
+   마을 HUD(남보라 바 · 크림 알약 · 황토 테두리 · 분홍 시작 버튼)와 같은 팀 게임 「제사상 훔쳐 먹기」와 같은 색·모양.
+   모서리를 둥글게, 그림자는 아래로 툭 떨어지는 마을 버튼 모양. */
+
+/* 마을과 같은 글꼴 'SnowText' (마을 snow_inventory.js 에 든 Noto Sans CJK KR 한글 2350자 묶음, SIL OFL)
+   — 외부 글꼴 사이트 없이 게임에 같이 들어간다 */
+@font-face {
+  font-family: 'SnowText';
+  font-weight: 500;
+  src: url('./assets/fonts/SnowText-500.woff') format('woff');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SnowText';
+  font-weight: 700;
+  src: url('./assets/fonts/SnowText-700.woff') format('woff');
+  font-display: swap;
+}
+
+
+.jeon-root {
+  --ink: #3b2d6b; /* 남보라 */
+  --ink-soft: #7a5f4c;
+  --brown: #4a2f20;
+  --paper: #fff8ec;
+  --paper-shade: #f3e2c4;
+  --tan: #e9c99a;
+  --tan-deep: #c88a4a;
+  --plum: #4a3040;
+  --pink: #ffd0da;
+  --red: #d8463c;
+  --red-dark: #a8322b;
+  --gold: #f6c858;
+  --gold-deep: #d69634;
+  --yellow: #ffe8a8;
+  --snow: #f6ecef;
+  --font-village: 'SnowText', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+
+  background: var(--snow);
+  color: var(--brown);
+  font-family: var(--font-village);
+  font-weight: 500;
+  word-break: keep-all; /* 한국어는 낱말 단위로 줄바꿈 */
+}
+/* 버튼·제목·숫자는 마을처럼 굵게 */
+.jeon-root .px-btn,
+.jeon-root .px-toggle,
+.jeon-root .card-title,
+.jeon-root .card-eyebrow,
+.jeon-root .jeon-time__value,
+.jeon-root .jeon-count b,
+.jeon-root .tap-label,
+.jeon-root .banner,
+.jeon-root .center-pop,
+.jeon-root .jeon-scold,
+.jeon-root .jeon-plus,
+.jeon-root .result-list dd,
+.jeon-root .jeon-intro b,
+.jeon-root .jeon-tagline {
+  font-family: var(--font-village);
+  font-weight: 700;
+}
+.jeon-root .card-title {
+  color: #2b2433;
+}
+
+/* ───── 상단 HUD: 남보라 바 + 크림 알약 ───── */
+.jeon-root .kite-hud {
+  background: var(--ink);
+  box-shadow: 0 3px 0 rgba(33, 27, 70, 0.6);
+}
+.jeon-root .jeon-time__label,
+.jeon-root .jeon-warn span {
+  color: #cfc6ee;
+}
+.jeon-root .jeon-time__value {
+  font-size: 20px;
+}
+.jeon-root .kite-hud .px-btn--icon {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 14px;
+  background: #5a4c8c;
+  color: #fff;
+  box-shadow: 0 3px 0 #2a2050;
+}
+.jeon-root .kite-hud .px-btn--icon:active:not(:disabled) {
+  box-shadow: 0 1px 0 #2a2050;
+}
+/* 점수: 마을 엽전 알약 */
+.jeon-root .jeon-count {
+  padding: 2px 14px 2px 8px;
+  border: 2px solid var(--tan-deep);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--brown);
+  box-shadow: 0 2px 0 rgba(42, 32, 80, 0.5);
+}
+.jeon-root .jeon-count__icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffe896 0 25%, var(--gold) 26% 62%, var(--gold-deep) 63% 76%, #733d2f 77%);
+}
+
+/* ───── 의심도 게이지: 크림 띠 위 둥근 막대 ───── */
+.jeon-root .jeon-gauge {
+  background: var(--paper);
+  color: var(--brown);
+  border-bottom: 3px solid var(--tan);
+}
+.jeon-root .jeon-gauge__label {
+  color: var(--brown);
+}
+.jeon-root .jeon-gauge__track {
+  height: 14px;
+  border: 2px solid var(--tan-deep);
+  border-radius: 999px;
+  background: #f3e2c4;
+}
+.jeon-root .jeon-gauge__fill {
+  border-radius: 999px;
+}
+.jeon-root .jeon-gauge__fill.is-green { background: #8fd08a; }
+.jeon-root .jeon-gauge__fill.is-yellow { background: #f2c14e; }
+.jeon-root .jeon-gauge__fill.is-red { background: #e0603a; }
+.jeon-root .jeon-gauge__mystery {
+  color: var(--ink-soft);
+}
+.jeon-root .jeon-gauge.is-hidden .jeon-gauge__track {
+  background: repeating-linear-gradient(45deg, #f3e2c4 0 4px, #ead2a8 4px 8px);
+}
+
+/* ───── 카드 (시작 · 일시정지 · 결과) ───── */
+.jeon-root .overlay {
+  background: rgba(59, 45, 107, 0.32);
+}
+.jeon-root .px-card {
+  border: 4px solid var(--tan);
+  border-radius: 22px;
+  background: var(--paper);
+  box-shadow: 0 6px 0 rgba(74, 47, 32, 0.25);
+}
+.jeon-root .card-eyebrow {
+  justify-self: center;
+  padding: 4px 14px;
+  border-radius: 10px;
+  background: var(--red);
+  color: #fff;
+  letter-spacing: 0.04em;
+  font-size: 12px;
+}
+/* 제목: 마을 간판처럼 남색 테 + 크림 바탕 */
+.jeon-root .card-title {
+  justify-self: center;
+  padding: 6px 16px;
+  border: 3px solid #3d3f7a;
+  border-radius: 6px;
+  background: #fffaf0;
+  box-shadow: 0 0 0 3px #e8c36a, 0 0 0 6px #3d3f7a;
+  margin: 6px 0 4px;
+  color: #2b2433;
+  text-align: center;
+}
+.jeon-root .card-text,
+.jeon-root .jeon-intro,
+.jeon-root .howto,
+.jeon-root .jeon-keys {
+  color: var(--ink-soft);
+}
+.jeon-root .jeon-intro b,
+.jeon-root .jeon-cause {
+  color: var(--red-dark);
+}
+.jeon-root .jeon-menu {
+  padding: 10px 12px;
+  border: 3px solid var(--tan);
+  border-radius: 16px;
+  background: #fffdf7;
+}
+.jeon-root .jeon-chip {
+  border-color: #733d2f;
+  border-radius: 999px;
+}
+.jeon-root .jeon-chip--hobak { background: radial-gradient(circle, #f6c858 0 40%, #7ec454 42%); }
+.jeon-root .jeon-chip--dongtae { background: #f6c858; }
+.jeon-root .jeon-chip--donggeurang { background: #d69834; }
+.jeon-root .jeon-chip--kkochi { background: linear-gradient(90deg, #de463c 0 25%, #f4a0a0 25% 50%, #7ec454 50% 75%, #f6c858 75%); }
+.jeon-root .jeon-chip--kimchi { background: #ec6e46; }
+.jeon-root .jeon-chip--gamja { background: #f6d27a; }
+.jeon-root .result-list div {
+  border-bottom-color: var(--paper-shade);
+}
+.jeon-root .result-list .result-big {
+  color: var(--red-dark);
+}
+.jeon-root .jeon-bytype li {
+  border: 2px solid var(--tan);
+  border-radius: 12px;
+  background: #fffdf7;
+}
+.jeon-root .new-best,
+.jeon-root .title-badge {
+  border: 2px solid var(--tan-deep);
+  border-radius: 999px;
+  background: var(--yellow);
+}
+
+/* ───── 버튼: 마을 둥근 버튼 ───── */
+.jeon-root .px-btn {
+  border: 2px solid var(--tan-deep);
+  border-radius: 14px;
+  background: #fff8e6;
+  color: var(--brown);
+  box-shadow: 0 4px 0 var(--tan-deep);
+}
+.jeon-root .px-btn:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--tan-deep);
+}
+/* 시작하기: 마을 '게임 시작' 분홍 간판 버튼 */
+.jeon-root .px-btn--primary {
+  border: 3px solid var(--plum);
+  background: var(--pink);
+  color: var(--plum);
+  font-size: 17px;
+  box-shadow: 0 4px 0 var(--plum);
+}
+.jeon-root .px-btn--primary:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--plum);
+}
+.jeon-root .px-toggle {
+  border: 2px solid var(--tan-deep);
+  border-radius: 14px;
+  background: #fff8e6;
+  color: var(--ink-soft);
+  box-shadow: 0 3px 0 var(--tan-deep);
+}
+.jeon-root .px-toggle.is-on {
+  border-color: #6e9a5a;
+  background: #cde8b2;
+  color: #2f5a2a;
+  box-shadow: 0 3px 0 #6e9a5a;
+}
+
+/* ───── 게임 화면 위 말풍선·알림 ───── */
+.jeon-root .jeon-status,
+.jeon-root .jeon-scold,
+.jeon-root .jeon-notice,
+.jeon-root .banner {
+  border: 2px solid var(--tan-deep);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 rgba(74, 47, 32, 0.3);
+}
+.jeon-root .jeon-status--warn,
+.jeon-root .jeon-notice {
+  background: rgba(255, 248, 230, 0.96);
+  color: var(--brown);
+}
+.jeon-root .jeon-scold {
+  background: rgba(255, 248, 230, 0.97);
+}
+.jeon-root .jeon-scold--oppa {
+  border-color: #6e9a5a;
+  background: #eef8e4;
+  color: #2f5a2a;
+}
+.jeon-root .jeon-stun {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(59, 45, 107, 0.85);
+}
+.jeon-root .banner {
+  border-color: var(--plum);
+  background: var(--red);
+}
+.jeon-root .banner--clear {
+  background: #5f9447;
+}
+
+/* ───── 하단 조작: 눈 덮인 마당 + 둥근 버튼 ───── */
+.jeon-root .jeon-controls {
+  background:
+    radial-gradient(circle at 20% 30%, #e8dbe6 0 2px, transparent 3px) 0 0 / 23px 19px,
+    radial-gradient(circle at 70% 60%, #eee6f6 0 2px, transparent 3px) 0 0 / 31px 27px,
+    var(--snow);
+  border-top: 3px solid var(--tan);
+}
+.jeon-root .jeon-move {
+  border: 3px solid var(--tan-deep);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 5px 0 var(--tan-deep);
+}
+.jeon-root .jeon-move:active,
+.jeon-root .jeon-move.is-held {
+  box-shadow: 0 1px 0 var(--tan-deep);
+}
+/* 전 먹기: 글자 없이 크림색 접시에 올린 산적 그림 */
+.jeon-root .jeon-eat-wrap {
+  filter: drop-shadow(0 6px 0 #733d2f);
+}
+.jeon-root .jeon-eat-wrap.is-pressed {
+  filter: drop-shadow(0 1px 0 #733d2f);
+}
+.jeon-root .jeon-eat-wrap .tap-btn {
+  border-radius: 50%;
+  clip-path: none;
+  background: #733d2f;
+  padding: 4%;
+}
+.jeon-root .jeon-eat-wrap .tap-face {
+  border-radius: 50%;
+  clip-path: none;
+  gap: 0;
+  place-content: center;
+  justify-items: center;
+  color: #7a4f2a;
+  background: radial-gradient(circle at 50% 46%, #fffdf7 0 52%, #fff3dc 53% 66%, var(--tan) 67%);
+  box-shadow: inset -5px -6px 0 rgba(200, 138, 74, 0.45);
+}
+.jeon-root .jeon-eat-wrap .sanjeok {
+  display: block;
+  width: calc(var(--tap-size) * 0.66);
+  height: auto;
+  image-rendering: pixelated;
+  transform: rotate(-12deg);
+}
+.jeon-root .jeon-eat-wrap .tap-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7a4f2a;
+  opacity: 1;
+}
+.jeon-root .jeon-eat-wrap.is-pressed .tap-face {
+  background: radial-gradient(circle at 50% 46%, #f8ecd4 0 52%, #f0dcb8 53% 66%, var(--tan-deep) 67%);
+  box-shadow: inset 5px 6px 0 rgba(160, 100, 50, 0.4);
+}
+.jeon-root .jeon-eat-wrap.is-pressed .sanjeok {
+  transform: rotate(-12deg) translateY(2px) scale(0.96);
+}
+/* '앗 뜨거!' */
+.jeon-root .jeon-plus--hot {
+  color: #fff;
+  font-size: 13px;
+  text-shadow: 0 1px 0 #d8463c, 1px 0 0 #d8463c, -1px 0 0 #d8463c, 0 -1px 0 #d8463c;
+}
+
+/* ───── 첫 화면 한 줄 소개 + 게임 방법 (연날리기와 같은 틀) ───── */
+.jeon-root .jeon-tagline {
+  text-align: center;
+  font-size: 15px;
+  color: var(--brown);
+}
+.jeon-root .tut-open {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px 8px;
+  font-size: 15px;
+}
+.jeon-root .tut-open::before {
+  content: '?';
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+}
+.jeon-root .tut-overlay {
+  z-index: 6;
+}
+.jeon-root .tut-card {
+  position: relative;
+  gap: 10px;
+}
+.jeon-root .tut-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.jeon-root .tut-lines {
+  margin: 0;
+  padding: 18px 12px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  border: 3px dashed var(--tan);
+  border-radius: 16px;
+  background: #fffdf7;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.jeon-root .tut-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.jeon-root .tut-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tan);
+}
+.jeon-root .tut-dots i.is-on {
+  background: var(--ink);
+}
+.jeon-root .card-actions--row {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* 안내 띠는 엄마 얼굴을 가리지 않게 화면 맨 위(한옥 지붕 쪽)에 */
+.jeon-root .jeon-notice {
+  top: 8px;
+  text-align: center;
+  line-height: 1.4;
+}
+
+/* ───── 목표 · 미션 칩 (의심 막대 아래 한 줄) ───── */
+.jeon-root .jeon-subhud {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 5px;
+  background: var(--paper);
+  border-bottom: 3px solid var(--tan);
+  font-size: 12px;
+  font-weight: 700;
+}
+.jeon-root .jeon-chip-goal,
+.jeon-root .jeon-chip-mission {
+  padding: 2px 10px;
+  border: 2px solid var(--tan-deep);
+  border-radius: 999px;
+  background: #fffdf7;
+  color: var(--brown);
+  white-space: nowrap;
+}
+.jeon-root .jeon-chip-mission {
+  border-color: #9a8cc8;
+  color: var(--ink);
+}
+.jeon-root .jeon-chip-mission::before {
+  content: '미션 ';
+  color: #9a8cc8;
+}
+.jeon-root .jeon-chip-goal.is-done,
+.jeon-root .jeon-chip-mission.is-done {
+  border-color: #6e9a5a;
+  background: #e6f5d8;
+  color: #2f5a2a;
+}
+.jeon-root .jeon-chip-mission.is-done::before {
+  content: '';
+}
+
+/* ───── 안내 띠: 경고는 빨강, 피버는 금빛 ───── */
+.jeon-root .jeon-notice.is-warn {
+  border-color: var(--red);
+  background: #fff0ec;
+  color: var(--red-dark);
+}
+.jeon-root .jeon-notice.is-fever {
+  border-color: #d69634;
+  background: #fff6c8;
+  color: #7a4f2a;
+  font-size: 15px;
+}
+
+/* ───── 튜토리얼 안내 (화면 위쪽) ───── */
+.jeon-root .jeon-tut {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 12px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: rgba(255, 248, 236, 0.96);
+  box-shadow: 0 4px 0 rgba(59, 45, 107, 0.35);
+  text-align: center;
+  pointer-events: none;
+}
+.jeon-root .jeon-tut__main {
+  font-size: 17px;
+  color: var(--ink);
+}
+.jeon-root .jeon-tut__sub {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.jeon-root .jeon-tut__dots {
+  display: flex;
+  gap: 5px;
+}
+.jeon-root .jeon-tut__dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tan);
+}
+.jeon-root .jeon-tut__dots i.is-done {
+  background: #8fd08a;
+}
+.jeon-root .jeon-tut__dots i.is-on {
+  background: var(--ink);
+}
+.jeon-root .jeon-tut__skip {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 2px 8px;
+  border: 2px solid var(--tan-deep);
+  border-radius: 999px;
+  background: #fff8e6;
+  color: var(--brown);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* ───── 얼마 안 남았어! (그 무더기 위에만) ───── */
+.jeon-root .jeon-low {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 1px 7px;
+  border: 2px solid #d69634;
+  border-radius: 999px;
+  background: #fff6c8;
+  color: #7a4f2a;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.jeon-root .jeon-low.is-last {
+  border-color: var(--red);
+  background: #ffe2dc;
+  color: var(--red-dark);
+  animation: jeon-blink 0.5s steps(2) infinite;
+}
+@keyframes jeon-blink {
+  50% { opacity: 0.55; }
+}
+
+/* ───── 말풍선 ───── */
+.jeon-root .jeon-scold {
+  border-radius: 10px;
+  font-weight: 700;
+}
+.jeon-root .jeon-scold--oppa {
+  border-color: #6e9a5a;
+  background: #eef8e4;
+  color: #2f5a2a;
+}
+.jeon-root .jeon-scold--oppa.is-kid {
+  border-color: var(--tan-deep);
+  background: #fffdf7;
+  color: var(--brown);
+}
+.jeon-root .jeon-scold.is-happy {
+  border-color: #ff9ab0;
+  background: #fff0f4;
+  color: #b4566a;
+  white-space: normal;
+  width: max-content;
+  max-width: 70vw;
+}
+
+/* ───── 콤보 · 미션 팝업 ───── */
+.jeon-root .jeon-plus--combo {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-shadow: 0 2px 0 #b4566a, 1px 0 0 #b4566a, -1px 0 0 #b4566a, 0 -1px 0 #b4566a;
+}
+.jeon-root .jeon-plus--mission {
+  color: #2f5a2a;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 0 #fff, 1px 0 0 #fff, -1px 0 0 #fff, 0 -1px 0 #fff;
+}
+
+/* ───── 피버 타임: 화면 테두리만 반짝 (가운데는 가리지 않음) ───── */
+.jeon-root .kite-stage.is-fever::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 5px solid transparent;
+  border-image: repeating-linear-gradient(45deg, #ffd25e 0 10px, #ff9ab0 10px 20px) 5;
+  animation: jeon-fever 0.6s steps(2) infinite;
+}
+@keyframes jeon-fever {
+  50% { opacity: 0.55; }
+}
+.jeon-root .jeon-time__value.is-fever {
+  color: #ffd25e;
+}
+
+/* ───── 하단: 호호 · 전 나눠주기 (위 한 줄, 자리를 미리 잡아 둬서 화면이 밀리지 않음) ───── */
+.jeon-root .jeon-controls {
+  grid-template-rows: 38px auto;
+  row-gap: 6px;
+  padding-top: 8px;
+}
+.jeon-root .jeon-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+}
+.jeon-root .jeon-act {
+  min-width: 112px;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 14px;
+  touch-action: none;
+  animation: pop 0.2s steps(3);
+}
+.jeon-root .jeon-act--blow {
+  border-color: #6aa0c8;
+  background: #e8f4ff;
+  color: #2f5a7a;
+  box-shadow: 0 4px 0 #6aa0c8;
+}
+.jeon-root .jeon-act--bribe {
+  border-color: #6e9a5a;
+  background: #e6f5d8;
+  color: #2f5a2a;
+  box-shadow: 0 4px 0 #6e9a5a;
+}
+.jeon-root .jeon-act:disabled {
+  opacity: 0.5;
+}
+
+/* ───── 결과 ───── */
+.jeon-root .result-list dd.is-done {
+  color: #2f5a2a;
+}
+.jeon-root .result-list small {
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.jeon-root .jeon-master {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #fff0f4;
+  color: #b4566a;
+  font-size: 13px;
+  text-align: center;
+}
+.jeon-root .result-card.is-master .card-title {
+  background: #fff6c8;
+}
+
+/* 칭호: 크림 알약 안에 '칭호  이름' 한 줄 */
+.jeon-root .title-badge {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 14px;
+  color: var(--brown);
+  box-shadow: none;
+}
+.jeon-root .title-badge__label {
+  color: #9a7a5a;
+  font-size: 11px;
+}
+.jeon-root .title-badge b {
+  color: var(--brown);
+  font-size: 16px;
+}
+.jeon-root .new-best {
+  justify-self: center;
+  padding: 2px 12px;
+  color: #7a4f2a;
+  font-weight: 700;
+}
