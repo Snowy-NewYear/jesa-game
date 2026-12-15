@@ -1,4 +1,4 @@
-// 엄마 몰래 전 집어먹기 — 밸런스 설정. 플레이 테스트 조정은 이 파일에서만 하면 된다.
+// 전 훔쳐먹기 — 밸런스 설정. 플레이 테스트 조정은 이 파일에서만 하면 된다.
 // 거리 단위는 화면 가로 112칸(도트) 기준, 시간은 초.
 //
 // 핵심: 엄마와 오빠의 행동을 보고 눈치껏 먹는 게임.
@@ -16,7 +16,7 @@ export const GAME = {
   /** 끝(성공·게임오버) 연출 시간 */
   END_ANIM: 1.8,
   /** 고득점 해피엔딩은 조금 더 길게 */
-  END_ANIM_HAPPY: 2.8,
+  END_ANIM_HAPPY: 4.2,
 } as const;
 
 /** 성공 조건 */
@@ -24,7 +24,7 @@ export const GOAL = {
   /** 이만큼 먹고 살아남아야 성공 */
   MIN_EAT: 5,
   /** 이 점수 이상으로 성공하면 '몰래 먹기의 달인!' 특별 엔딩 */
-  MASTER_SCORE: 2000,
+  MASTER_SCORE: 2200,
 } as const;
 
 // ───────── 의심도 ─────────
@@ -61,18 +61,21 @@ export const SUSPECT = {
   TURN: 1.0,
   WATCH: 5,
   LINE: '너 뭐 먹니?!',
-  BUSTED_LINE: '너 전 몰래 먹었지?!',
+  BUSTED_LINE: '딱 걸렸지!',
 } as const;
 
 /** 의심도에 따른 엄마의 혼잣말 (가끔) */
 export const MOM_LINES = {
   MID: 35,
   HIGH: 70,
-  MID_LINE: '무슨 소리가 나는데?',
-  HIGH_LINE: '아까부터 뭔가 수상한데…',
-  GLANCE_LINE: '음?',
+  MID_LINE: '무슨 소리지?',
+  HIGH_LINE: '뭔가 수상한데…',
+  GLANCE_LINE: '응?',
   FAKE_LINE: '…아닌가?',
-  EMPTY_LINE: '접시가 텅 비었잖아?!',
+  /** 달인 엔딩 */
+  MASTER_LINE: '우리 막내 배고팠어? 이따 실컷 먹자~',
+  /** 먹다가 들켰을 때 */
+  CAUGHT_LINE: '손 떼!!',
   COOLDOWN: 10,
   SHOW_TIME: 2.0,
 } as const;
@@ -94,7 +97,7 @@ export const JEON_TYPES: readonly JeonType[] = [
   { id: 'dongtae', name: '동태전', eat: 0.8, noise: 'none', score: 20 },
   { id: 'donggeurang', name: '동그랑땡', eat: 1.0, noise: 'small', score: 30 },
   { id: 'kkochi', name: '꼬치전', eat: 1.1, noise: 'small', score: 40 },
-  { id: 'kimchi', name: '김치전', eat: 0.8, noise: 'crunch', score: 40 },
+  { id: 'pyogo', name: '표고전', eat: 0.8, noise: 'crunch', score: 40 },
   { id: 'gamja', name: '감자전', eat: 0.6, noise: 'crunch', score: 50 },
 ];
 
@@ -115,7 +118,8 @@ export const KID = {
   /** 먹기 판정 범위: 아이 중심에서 이 거리 안의 전만 먹을 수 있다 */
   REACH_RANGE: 7,
   /** 엄마에게 걸렸을 때 깜짝 놀라 굳는 시간 */
-  STUN: 0.8,
+  /** 엄마에게 들키면 이만큼(초) 얼어붙어 움직일 수도 먹을 수도 없다 */
+  STUN: 5,
   SMUG_TIME: 2.4,
 } as const;
 
@@ -133,8 +137,9 @@ export const BASKET = {
   RX: 44,
   RY: 16,
   GROUP_X: [22, 36, 50, 63, 77, 91],
-  GROUP_HALF: 5,
-  MAX_PER_TYPE: 8,
+  GROUP_HALF: 3,
+  /** 리필하면 처음보다 더 많이 쌓인다 (처음 8개 → 최대 12개) */
+  MAX_PER_TYPE: 12,
   START_PER_TYPE: 8,
   /** 남은 개수가 이 이하면 은은하게 깜빡 '얼마 안 남았어!' */
   LOW_AT: 3,
@@ -172,7 +177,7 @@ export const HOHO = {
 export const REFILL_TIME = {
   AT: 30,
   DURATION: 2.4,
-  LINE: '전 새로 부쳤다~ 뜨거우니까 천천히 먹어!',
+  LINE: '더 부쳤다~ 손대지 마!',
 } as const;
 
 // ───────── 엄마의 행동 ─────────
@@ -260,13 +265,11 @@ export const OPPA = {
   POINT_TIME: 0.9,
   MOM_REACT: 1.0,
   /** 전 나눠 먹기 연출 */
-  SHARE_TIME: 2.0,
   STEP_EVERY: 0.24,
+  WARN_LINE: '오빠 등장!',
   SPOT_LINE: '너 뭐 먹어?',
   LINE: '엄마! 얘 또 먹어!',
-  BRIBE_KID: '하나 줄게. 쉿!',
-  BRIBE_OPPA: '이번만 봐준다!',
-  MISS_LINE: '…아닌가?',
+  MISS_LINE: '뭐야, 아니네.',
 } as const;
 
 // ───────── 피버 타임 (마지막 10초) ─────────
@@ -284,7 +287,7 @@ export const FEVER = {
 
 // ───────── 보너스 미션 (판마다 하나) ─────────
 
-export type MissionKind = 'type' | 'distinct' | 'hot' | 'clean' | 'share';
+export type MissionKind = 'type' | 'distinct' | 'hot' | 'clean';
 export interface MissionDef {
   id: string;
   kind: MissionKind;
@@ -299,11 +302,12 @@ export interface MissionDef {
 export const MISSIONS: readonly MissionDef[] = [
   { id: 'donggeurang3', kind: 'type', type: 2, target: 3, label: '동그랑땡', bonus: 60 },
   { id: 'gamja2', kind: 'type', type: 5, target: 2, label: '감자전', bonus: 60 },
-  { id: 'kimchi2', kind: 'type', type: 4, target: 2, label: '김치전', bonus: 50 },
+  { id: 'pyogo2', kind: 'type', type: 4, target: 2, label: '표고전', bonus: 50 },
+  { id: 'hobak3', kind: 'type', type: 0, target: 3, label: '애호박전', bonus: 50 },
+  { id: 'kkochi2', kind: 'type', type: 3, target: 2, label: '꼬치전', bonus: 60 },
   { id: 'distinct4', kind: 'distinct', target: 4, label: '음식', bonus: 70 },
   { id: 'hot2', kind: 'hot', target: 2, label: '뜨거운 전', bonus: 60 },
   { id: 'clean5', kind: 'clean', target: 5, label: '안 들키고', bonus: 80 },
-  { id: 'share1', kind: 'share', target: 1, label: '오빠와 나눠 먹기', bonus: 60 },
 ];
 
 // ───────── 점수 ─────────
@@ -314,8 +318,8 @@ export const TITLES = [
   { min: 300, name: '꼬마 전 도둑' },
   { min: 700, name: '날쌘 손가락' },
   { min: 1100, name: '눈치 백단' },
-  { min: 1500, name: '명절 전 도둑 대장' },
-  { min: 2000, name: '전설의 전 사냥꾼' },
+  { min: 1500, name: '전 도둑 대장' },
+  { min: 2000, name: '전설의 전 도둑' },
 ] as const;
 
 // ───────── 소리 ─────────

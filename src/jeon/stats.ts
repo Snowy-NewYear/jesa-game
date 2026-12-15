@@ -1,6 +1,7 @@
 // 누적 기록·칭호. 저장 방식은 storage.ts가 담당한다.
 
 import { STATS_KEY, TITLES as TITLE_TABLE } from './constants';
+import type { MissionDef } from './constants';
 import type { Cause } from './logic';
 
 /** 누적 기록. best = 최고 점수 */
@@ -35,7 +36,7 @@ export interface JeonGameData {
   lastCause: Cause;
   maxCombo: number;
   /** 이번 판 보너스 미션 */
-  mission: { label: string; done: boolean; bonus: number } | null;
+  mission: { def: MissionDef; progress: number; done: boolean } | null;
 }
 
 export interface JeonOutcome extends JeonGameData {

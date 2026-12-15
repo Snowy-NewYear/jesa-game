@@ -1,4 +1,4 @@
-// 「엄마 몰래 전 집어먹기」만 단독으로 여는 진입점 (친구에게 보내는 링크용). 메뉴가 있는 전체 앱은 main.tsx.
+// 「전 훔쳐먹기」만 단독으로 여는 진입점 (친구에게 보내는 링크용). 메뉴가 있는 전체 앱은 main.tsx.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JeonGame } from './jeon';
@@ -18,7 +18,7 @@ function JeonOnly() {
   const handleReturnToVillage = () => {
     // 마을이 받으면 게임 창이 닫히고, 마을이 아니면(단독 페이지) 안내만 뜬다
     if (inVillage) window.parent.postMessage({ sv: 1, type: 'exit' }, '*');
-    setToast('마을은 마을 화면에서 열어 주세요');
+    setToast('마을 화면에서 이용해 주세요');
     window.setTimeout(() => setToast(null), 1800);
   };
   return (

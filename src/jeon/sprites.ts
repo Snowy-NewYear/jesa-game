@@ -442,41 +442,105 @@ export function buildOppa(pose: OppaPose): PixelSprite {
 }
 
 // ───────── 전 (종류마다 따로 그린 스프라이트, JEON_TYPES 순서) ─────────
-// 같은 도형에 색만 바꾸지 않고, 종류마다 실제 음식의 모양을 살렸다.
+// 전 6종(애호박전·동태전·동그랑땡·꼬치전·표고전·감자전)을 마을 그림처럼 짙은 밤색 테두리 + 아래 두께 한 줄로.
+// 크기 12×10 (윗면 12×9 + 두께 1)
 
-// 눈꽃마을 전 그림(o_jtab · o_jpile · o_sk)과 같은 색: 짙은 밤색 테두리 + 노릇한 속 + 밝은 윗면 + 아래 두께
-const X = '#733d2f';
-const GOLD = { y: '#f6c858', Y: '#ffe896', d: '#d69634' };
 const JEON_ART: Record<number, { rows: string[]; colors: Record<string, string> }> = {
-  // 애호박전: 초록 껍질 테두리 + 노란 속, 씨 자국 (마을 초록 전)
+  // 애호박전: 연두 껍질 테두리 + 살구빛 속 + 초록·빨강 잎 고명
   0: {
-    rows: ['.xxxxxx.', 'xGgggggx', 'xgyYyygx', 'xgywyygx', 'xddgggdx', '.xxxxxx.'],
-    colors: { x: X, G: '#96c86e', g: '#7ec454', d: '#4c9442', y: '#f6c858', Y: '#fae296', w: '#fff6c8' },
+    rows: [
+      '...xxxxxx...',
+      '..xGGGGGGx..',
+      '.xGPPppppGx.',
+      'xGppkpprppGx',
+      'xGppkpprppGx',
+      'xGpppkrpppGx',
+      'xGppppppppGx',
+      '.xGppppppGx.',
+      '..xGGGGGGx..',
+      '...xxxxxx...',
+    ],
+    colors: {'x':  '#733d2f', 't':  '#7f9a3c', 'G':  '#a9c75c', 'p':  '#ffcf86', 'P':  '#ffe2ac', 'k':  '#2f7a3e', 'r':  '#c8423a'},
   },
-  // 동태전: 노릇한 생선전, 하얀 살결
+  // 동태전: 둥근 네모 크림색 + 초록·빨강 잎 고명
   1: {
-    rows: ['.xxxxxxx.', 'xYYyyyyyx', 'xyywwyyyx', 'xyyyywyyx', 'xdyyyyydx', '.xxxxxxx.'],
-    colors: { x: X, ...GOLD, w: '#fff6c8' },
+    rows: [
+      '..xxxxxxxx..',
+      '.xCCCCCCCCx.',
+      'xCccccccccCx',
+      'xCcckccrccCx',
+      'xCcckccrccCx',
+      'xCccckrcccCx',
+      'xCccccccccCx',
+      'xCccccccccCx',
+      '.xCCCCCCCCx.',
+      '..xxxxxxxx..',
+    ],
+    colors: {'x':  '#733d2f', 't':  '#d9a85e', 'C':  '#f6cf8c', 'c':  '#ffeebc', 'k':  '#2f7a3e', 'r':  '#c8423a'},
   },
-  // 동그랑땡: 작고 둥근 고기전, 당근·파 조각
+  // 동그랑땡: 주황 동그라미 + 쑥갓 잎
   2: {
-    rows: ['.xxxxx.', 'xYbbbbx', 'xbgbcbx', 'xbbcbgx', 'xdddddx', '.xxxxx.'],
-    colors: { x: '#623c26', b: '#d69834', Y: '#f6c858', g: '#4c9442', c: '#e27840', d: '#96663c' },
+    rows: [
+      '...xxxxxx...',
+      '..xOOOOOOx..',
+      '.xOookkooOx.',
+      'xOookkkkooOx',
+      'xOoookkoooOx',
+      'xOookkkkooOx',
+      'xOoooKkoooOx',
+      '.xOooooooOx.',
+      '..xOOOOOOx..',
+      '...xxxxxx...',
+    ],
+    colors: {'x':  '#733d2f', 't':  '#c9822e', 'O':  '#f2a64e', 'o':  '#fbbd68', 'k':  '#236e3a', 'K':  '#18502a'},
   },
-  // 꼬치전: 맛살·햄·쪽파·계란이 나란히, 양끝 나무 꼬치
+  // 꼬치전: 노랑·초록·분홍·주황 줄 + 나무 꼬치
   3: {
-    rows: ['.xxxxxxxxxx.', 'sxRRHHGGEExs', 'sxRRHHGGEExs', '.xddddddddx.', '..xxxxxxxx..'],
-    colors: { x: X, s: '#be864c', R: '#de463c', H: '#f4a0a0', G: '#7ec454', E: '#f6c858', d: '#d69634' },
+    rows: [
+      '.....s......',
+      '.xxxxxxxxxx.',
+      'xYYYYsYYYYYx',
+      'xGGGGsGGGGGx',
+      'xPPPPsPPPPPx',
+      'xRRRRsRRRRRx',
+      'xRRRRsRRRRRx',
+      '.xxxxxxxxxx.',
+      '.....s......',
+      '.....s......',
+    ],
+    colors: {'x':  '#733d2f', 's':  '#b9783e', 'Y':  '#f7e33a', 'G':  '#1f8a3c', 'P':  '#ffe0c8', 'R':  '#ee6f5f'},
   },
-  // 김치전: 붉은 주황빛의 넓적한 전, 김치 조각
+  // 표고전: 진한 밤색 버섯 + 크림색 꽃 칼집
   4: {
-    rows: ['..xxxxxx..', '.xOOrOOKx.', 'xOrrKrrOrx', 'xrrOrrKrrx', '.xddddddx.', '..xxxxxx..'],
-    colors: { x: X, O: '#ec6e46', r: '#e27840', K: '#b0462c', d: '#9a3a24' },
+    rows: [
+      '...xxxxxx...',
+      '..xbbwwbbx..',
+      '.xbwbwwbwbx.',
+      'xbbbwwwwbbbx',
+      'xbwwwbbwwwbx',
+      'xbbbwwwwbbbx',
+      'xbbwbwwbwbbx',
+      '.xbbbwwbbbx.',
+      '..xbbbbbbx..',
+      '...xxxxxx...',
+    ],
+    colors: {'x':  '#3a2010', 't':  '#2a170b', 'b':  '#5a3416', 'w':  '#ffe8b4'},
   },
-  // 감자전: 노릇노릇 둥글고 바삭한 감자전, 레이스 같은 가장자리
+  // 감자전: 노릇한 노란 동그라미
   5: {
-    rows: ['.x.xxxx.x.', 'xlYYyyyylx', 'xyYyyyyyyx', 'xyyyyYyyyx', 'xlddddddlx', '.x.xxxx.x.'],
-    colors: { x: X, l: '#e4b474', Y: '#fff3c0', y: '#f6d27a', d: '#d69634' },
+    rows: [
+      '...xxxxxx...',
+      '..xYYYYYYx..',
+      '.xYyyyyyyYx.',
+      'xYyyLLyyyyYx',
+      'xYyLyyyyyyYx',
+      'xYyyyyyyyyYx',
+      'xYyyyyyyyyYx',
+      '.xYyyyyyyYx.',
+      '..xYYYYYYx..',
+      '...xxxxxx...',
+    ],
+    colors: {'x':  '#733d2f', 't':  '#c98f1c', 'Y':  '#f8d25a', 'y':  '#f2bf30', 'L':  '#ffe08a'},
   },
 };
 
@@ -506,4 +570,24 @@ export function buildJeon(type: number, variant: number, pale = false): HTMLCanv
     }
   });
   return c;
+}
+
+/** 화면 글자 대신 쓰는 전 그림 (미션·결과 화면). 도트 그대로 키워 PNG 주소로 */
+const iconCache = new Map<number, string>();
+export function jeonIconUrl(type: number): string {
+  const hit = iconCache.get(type);
+  if (hit) return hit;
+  if (typeof document === 'undefined') return '';
+  const src = buildJeon(type, 0);
+  const S = 4;
+  const c = document.createElement('canvas');
+  c.width = src.width * S;
+  c.height = src.height * S;
+  const g = c.getContext('2d');
+  if (!g) return '';
+  g.imageSmoothingEnabled = false;
+  g.drawImage(src, 0, 0, c.width, c.height);
+  const url = c.toDataURL();
+  iconCache.set(type, url);
+  return url;
 }

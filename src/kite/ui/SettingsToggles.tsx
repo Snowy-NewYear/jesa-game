@@ -15,7 +15,7 @@ export default function SettingsToggles({ settings, onChange }: Props) {
         aria-pressed={settings.sound}
         onClick={() => onChange({ ...settings, sound: !settings.sound })}
       >
-        소리 {settings.sound ? '켜짐' : '꺼짐'}
+        소리 {settings.sound ? 'ON' : 'OFF'}
       </button>
       <button
         type="button"
@@ -23,7 +23,7 @@ export default function SettingsToggles({ settings, onChange }: Props) {
         aria-pressed={settings.vibration}
         onClick={() => onChange({ ...settings, vibration: !settings.vibration })}
       >
-        진동 {settings.vibration ? '켜짐' : '꺼짐'}
+        진동 {settings.vibration ? 'ON' : 'OFF'}
       </button>
     </div>
   );

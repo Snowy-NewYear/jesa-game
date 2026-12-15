@@ -3,14 +3,14 @@
 // → 눈 덮인 앞마당의 전 소쿠리 → 소쿠리 앞에 앉은 내 캐릭터(마을 캐릭터, 없으면 토끼).
 // 엄마 자세·시선, 소쿠리의 전은 모두 logic.ts 값을 그대로 그린다.
 
-import { BASKET, MOM, WORLD, JEON_TYPES, SUSPICION } from './constants';
+import { BASKET, KID, MOM, WORLD, JEON_TYPES, SUSPICION } from './constants';
 import hanokUrl from './assets/yard/o_hanok.png';
 import camAUrl from './assets/yard/o_camA.png';
 import camTree2Url from './assets/yard/o_camTree2.png';
 import plBUrl from './assets/yard/o_plB.png';
-import { loadMomArt, MOM_FACE, MOM_HEAD_W, MOM_SHOULDER, MOM_TORSO_W, MOM_TORSO_Y, type MomArt } from './momArt';
+import { loadMomArt, MOM_DY, MOM_FACE, MOM_HAND, MOM_HEAD_W, type MomArt } from './momArt';
 import { CELL, charFrame, loadCharSheets, type CharSheets } from './kidArt';
-import { isEating, isFever, isFocus, isLooking, isMouthFull, nearestSlot, remainingOf, type Sim } from './logic';
+import { isEating, isFever, isFocus, isLooking, isMouthFull, nearestSlot, type Sim } from './logic';
 import {
   buildJeon,
   buildKid,
@@ -119,21 +119,16 @@ const PAN = { W: 78, H: 24, FAR_X: 22, SKEW: -0.3 };
 
 /** 팬 위에서 지져지는 전: u = 가로 비율, r = 줄. 같은 종류끼리 가까이. cook = 익기 시작한 시점 */
 const PAN_JEON = [
-  { t: 0, u: 0.1, r: 7, v: 0, cook: 0 },
-  { t: 0, u: 0.2, r: 8, v: 3, cook: 2.2 },
-  { t: 1, u: 0.12, r: 16, v: 1, cook: 1.1 },
-  { t: 1, u: 0.25, r: 17, v: 2, cook: 3.4 },
-  { t: 2, u: 0.38, r: 7, v: 0, cook: 0.6 },
-  { t: 2, u: 0.48, r: 8, v: 3, cook: 2.9 },
-  { t: 3, u: 0.44, r: 16, v: 4, cook: 1.7 },
-  { t: 4, u: 0.66, r: 7, v: 0, cook: 3.9 },
-  { t: 4, u: 0.75, r: 12, v: 1, cook: 0.3 },
-  { t: 5, u: 0.67, r: 17, v: 2, cook: 2.5 },
-  { t: 5, u: 0.86, r: 9, v: 5, cook: 1.4 },
-  { t: 3, u: 0.86, r: 16, v: 3, cook: 3.1 },
+  { t: 0, u: 0.13, r: 6, v: 0, cook: 0 },
+  { t: 1, u: 0.37, r: 6, v: 1, cook: 2.2 },
+  { t: 2, u: 0.61, r: 6, v: 0, cook: 1.1 },
+  { t: 4, u: 0.85, r: 6, v: 1, cook: 3.4 },
+  { t: 3, u: 0.24, r: 16, v: 0, cook: 0.6 },
+  { t: 5, u: 0.49, r: 16, v: 1, cook: 2.9 },
+  { t: 0, u: 0.74, r: 16, v: 0, cook: 1.7 },
 ] as const;
 /** 엄마가 뒤집는 전 순서 (팔이 늘어나지 않도록 엄마 앞쪽 전만) */
-const MOM_FLIPS = [4, 6, 5, 7, 4, 3, 6, 5];
+const MOM_FLIPS = [2, 5, 6, 2, 6, 5];
 /** 덜 익은 색 → 노릇한 색으로 바뀌는 주기 */
 const FRY_CYCLE = 4.5;
 
@@ -290,14 +285,6 @@ export class Renderer {
   }
   private line(x0: number, y0: number, x1: number, y1: number, w: number, col: string) {
     this.lineOn(this.ctx, x0, y0, x1, y1, w, col);
-  }
-  /** 짧고 통통한 팔: 어깨 → 손 */
-  private arm(x0: number, y0: number, x1: number, y1: number, w: number, col: string, hand: string = P.skin) {
-    this.line(x0, y0, x1, y1, w + 2, mix(col, '#3b2620', 0.6));
-    this.line(x0, y0, x1, y1, w, col);
-    this.ell(x1, y1, 2, 1, mix(hand, '#3b2620', 0.55));
-    this.R(x1 - 1, y1, 3, 1, hand);
-    this.R(x1, y1 - 1, 1, 1, hand);
   }
   private glyph(rows: readonly string[], x: number, y: number, col: string) {
     this.ctx.fillStyle = col;
@@ -553,17 +540,27 @@ export class Renderer {
     return sim.phase === 'play' || (sim.phase === 'end' && sim.gameOver) ? sim.mom.state : 'cook';
   }
 
+  /** 화들짝 놀랄 때: 그림 한 장 그대로 폴짝 뛴다 (머리·몸이 함께) */
+  private momHop(sim: Sim) {
+    const m = sim.mom;
+    const st = this.momState(sim);
+    const HOP = 0.36;
+    if ((st === 'quickStop' || st === 'react' || st === 'leaveAlert' || st === 'suspectTurn' || st === 'angry') && m.t < HOP)
+      return -Math.round(Math.sin((m.t / HOP) * Math.PI) * 6);
+    return 0;
+  }
+
   private momPose(sim: Sim, L: Layout) {
     const m = sim.mom;
-    const shake = m.state === 'angry' && m.t < 0.6 ? (Math.floor(sim.clock * 30) % 2 ? 1 : -1) : 0;
+    const shake = m.state === 'angry' && m.t >= 0.36 && m.t < 0.8 ? (Math.floor(sim.clock * 30) % 2 ? 1 : -1) : 0;
     const st = this.momState(sim);
     const nod = st === 'cook' || st === 'glance' ? Math.floor(sim.clock / 0.65) % 2 : st === 'happy' ? Math.floor(sim.clock / 0.3) % 2 : 0;
+    // 걸어 나갈 때는 통통 걷기
+    const walk = st === 'leave' ? -(Math.floor(sim.clock / 0.15) % 2) : 0;
     const ax = Math.round(m.away * AWAY_DX);
     const headX = Math.round(MOM.BASE_X + m.lean - MOM_HEAD_W / 2) + shake + ax;
-    const headY = Math.round(L.momTop + m.rise) + nod;
-    const torsoX = Math.round(MOM.BASE_X + m.lean * 0.55 - MOM_TORSO_W / 2) + shake + ax;
-    const torsoY = Math.round(L.momTop + m.rise * 0.8) + MOM_TORSO_Y;
-    return { headX, headY, torsoX, torsoY };
+    const headY = Math.round(L.momTop + m.rise) + nod + walk + this.momHop(sim);
+    return { headX, headY, bodyY: headY + MOM_DY };
   }
 
   /**
@@ -578,18 +575,18 @@ export class Renderer {
     }
     const m = sim.mom;
     const state = this.momState(sim);
-    const { headX, headY, torsoX, torsoY } = this.momPose(sim, L);
+    const { headX, headY, bodyY } = this.momPose(sim, L);
     const front = state === 'cook' || state === 'focusStop' || state === 'focusSuspect' || state === 'refill' || state === 'fakeBack' || state === 'happy';
     const turn: -1 | 0 | 1 = front ? 0 : m.gaze < -0.3 ? -1 : m.gaze > 0.3 ? 1 : 0;
     const art = this.mom;
     if (art) {
-      ctx.drawImage(art.torso, torsoX, torsoY);
-      if (state === 'angry') {
+      // 달인 엔딩: 돌아올 땐 화난 얼굴 → 1초 뒤 따뜻한 웃음
+      if (state === 'angry' || (state === 'happy' && m.t < 1.0)) {
         // 화난 얼굴은 마을 그림(v_mom_a) 그대로
-        ctx.drawImage(art.angry, headX, headY);
+        ctx.drawImage(art.angry, headX, bodyY);
         return { x: headX + MOM_HEAD_W / 2, top: headY, eyeY: headY + MOM_FACE.eyeY };
       }
-      ctx.drawImage(art.head, headX, headY);
+      ctx.drawImage(art.body, headX, bodyY);
       ctx.drawImage(art.snout, headX + art.snoutAt.x + turn * MOM_FACE.turnShift, headY + art.snoutAt.y);
     }
 
@@ -729,40 +726,37 @@ export class Renderer {
     return { x: this.panRowX(r) + u * PAN.W, y: L.panTop + r };
   }
 
+  /** 긴 나무젓가락 한 쌍 (손 → 끝) */
+  private chopsticks(hx: number, hy: number, tx: number, ty: number) {
+    this.line(hx, hy, tx, ty, 1, '#8a5a3a');
+    this.line(hx + 1, hy, tx + 1, ty + 1, 1, '#d9a066');
+  }
+
+  /**
+   * 엄마 손에 든 긴 나무젓가락. 팔은 늘이지 않고(마을 그림 그대로) 젓가락이 길어서 불판까지 닿는다.
+   * 부칠 때: 젓가락 끝으로 앞쪽 전을 집어 뒤집음 / 그 밖: 마을 그림의 뒤집개처럼 비스듬히 세워 듦
+   */
   private drawMomArms(sim: Sim, L: Layout) {
-    if (sim.mom.away > 0.6) return;
-    const { headY, torsoX, torsoY } = this.momPose(sim, L);
-    const ls = { x: torsoX + MOM_SHOULDER.left.x, y: torsoY + MOM_SHOULDER.left.y };
-    const rs = { x: torsoX + MOM_SHOULDER.right.x, y: torsoY + MOM_SHOULDER.right.y };
+    if (sim.mom.away > 0.6 || !this.mom) return;
+    const { headX, bodyY } = this.momPose(sim, L);
     const state = this.momState(sim);
-    const sleeve = C.pig.base;
-    const rimY = L.panTop + 1;
+    const hx = headX + MOM_HAND.right.x;
+    const hy = bodyY + MOM_HAND.right.y;
     if (state === 'cook' || state === 'glance' || state === 'focusStop' || state === 'focusSuspect' || state === 'quickStop' || state === 'fakeBack') {
-      // 뒤집개로 전 뒤집기. 돌아보기·집중 감시 전조 땐 뒤집개를 멈추고 살짝 든다.
       const frozen = state !== 'cook' && state !== 'glance';
       const k = Math.floor(sim.clock / 1.1);
       const t = frozen ? 0 : (sim.clock % 1.1) / 1.1;
       const j = PAN_JEON[MOM_FLIPS[k % MOM_FLIPS.length]];
       const pt = this.panPoint(j.u, j.r, L);
-      const lift = frozen ? 4 : t < 0.25 ? Math.round(Math.sin((t / 0.25) * Math.PI) * 3) : 0;
-      const hx = Math.round(pt.x + 4);
-      const hy = Math.round(pt.y - 4 - lift);
-      this.R(pt.x - 2, pt.y - lift, 5, 2, P.steel);
-      this.line(pt.x + 2, pt.y - lift, hx, hy, 1, P.wood);
-      // 왼손은 젓가락을 쥐고 팬 가장자리 가까이
-      this.line(ls.x + 2, rimY + 2, ls.x + 10, rimY + 5, 1, '#8a5a3a');
-      this.arm(ls.x, ls.y, ls.x + 2, rimY + 2, 2, sleeve, C.pig.shade);
-      this.arm(rs.x, rs.y, hx, hy, 2, sleeve, C.pig.shade);
-    } else if (state === 'angry') {
-      // 머리 옆으로 뒤집개를 번쩍 (얼굴은 가리지 않게)
-      this.R(rs.x + 8, headY + 10, 3, 5, P.steel);
-      this.line(rs.x + 9, headY + 15, rs.x + 8, headY + 19, 1, P.wood);
-      this.arm(rs.x, rs.y, rs.x + 8, headY + 19, 2, sleeve, C.pig.shade);
-      this.arm(ls.x, ls.y, ls.x - 2, ls.y + 4, 2, sleeve, C.pig.shade);
+      const lift = frozen ? 5 : t < 0.25 ? Math.round(Math.sin((t / 0.25) * Math.PI) * 4) : 0;
+      this.chopsticks(hx, hy, Math.round(pt.x + 1), Math.round(pt.y - 1 - lift));
+    } else if (state === 'leave' || state === 'away') {
+      return;
     } else {
-      this.arm(ls.x, ls.y, ls.x + 1, rimY, 2, sleeve, C.pig.shade);
-      this.arm(rs.x, rs.y, rs.x - 1, rimY, 2, sleeve, C.pig.shade);
+      this.chopsticks(hx, hy, hx + 6, hy - 9);
     }
+    // 손은 젓가락 위에 다시 (마을 그림의 손 색)
+    this.R(hx, hy, 1, 1, '#d97f8d');
   }
 
   /** 기름을 넉넉히 두른 넓고 얕은 튀김팬. 기름이 일렁이고 전 둘레로 기포가 보글보글 */
@@ -955,24 +949,6 @@ export class Renderer {
         this.R(s.x - 2, cy + s.dy - 1, 1, 1, '#fffbe8');
       }
     });
-    // 얼마 안 남은 종류: 3개 이하 은은하게, 마지막 하나는 빨갛게 깜빡 (그 무더기 둘레만)
-    if (sim.phase === 'play') {
-      for (let t = 0; t < JEON_TYPES.length; t++) {
-        const left = remainingOf(sim, t);
-        if (left === 0 || left > BASKET.LOW_AT) continue;
-        const last = left === 1;
-        const pulse = last ? (Math.floor(sim.clock * 5) % 2 ? 0.9 : 0.25) : 0.25 + 0.25 * Math.sin(sim.clock * 4);
-        const col = last ? `rgba(255,90,70,${pulse.toFixed(2)})` : `rgba(255,236,150,${pulse.toFixed(2)})`;
-        for (const sl of sim.slots) {
-          if (!sl.has || sl.type !== t) continue;
-          const y = cy + sl.dy;
-          this.R(sl.x - 6, y - 4, 12, 1, col);
-          this.R(sl.x - 6, y + 3, 12, 1, col);
-          this.R(sl.x - 7, y - 3, 1, 6, col);
-          this.R(sl.x + 6, y - 3, 1, 6, col);
-        }
-      }
-    }
     // 방금 리필된 종류: 반짝 뿅
     const r = sim.lastRefill;
     if (r && r.t < 0.7 && sim.phase === 'play') for (const gx of r.type < 0 ? BASKET.GROUP_X : [BASKET.GROUP_X[r.type]]) {
@@ -992,14 +968,14 @@ export class Renderer {
 
   /** 오빠: 화면을 가로질러 지나가다, 먹는 걸 보면 멈춰 서서 가리킨다 */
   /**
-   * 오빠(뱀): 걷기 · 두리번(멈춤) · 발견('?') · 고자질(꼬리로 가리킴, '!') · 전 받아 먹기(하트).
+   * 오빠(뱀): 걷기 · 두리번(멈춤) · 발견('?') · 고자질(꼬리로 가리킴, '!'). 오빠는 고자질만 한다.
    * 걷는 방향으로 몸을 돌리고, 발견한 뒤엔 아이 쪽을 본다.
    */
   private drawOppa(sim: Sim, L: Layout) {
     const o = sim.oppa;
-    if (o.phase !== 'walk' && o.phase !== 'pause' && o.phase !== 'spot' && o.phase !== 'point' && o.phase !== 'share') return;
+    if (o.phase !== 'walk' && o.phase !== 'pause' && o.phase !== 'spot' && o.phase !== 'point') return;
     const moving = o.phase === 'walk';
-    const pose: OppaPose = o.phase === 'point' ? 'point' : moving ? (Math.floor(sim.clock * 8) % 2 ? 'walkA' : 'walkB') : o.phase === 'share' ? (Math.floor(sim.clock * 6) % 2 ? 'walkA' : 'walkB') : 'walkA';
+    const pose: OppaPose = o.phase === 'point' ? 'point' : moving ? (Math.floor(sim.clock * 8) % 2 ? 'walkA' : 'walkB') : 'walkA';
     const img = this.oppaSprites[pose];
     const x = Math.round(o.x) - Math.floor(OPPA_W / 2);
     const y = L.kidFeet - 3 - OPPA_H + (pose === 'walkB' ? 1 : 0);
@@ -1018,12 +994,6 @@ export class Renderer {
     const cx = Math.round(o.x);
     if (o.phase === 'spot') this.bubble(cx, y - 12, GLYPH_Q, '#fff6c8', P.ink);
     else if (o.phase === 'point') this.bubble(cx, y - 12, GLYPH_EX, P.red, P.white);
-    else if (o.phase === 'share') {
-      // 받은 전을 오물오물 + 하트
-      if (o.gift >= 0 && o.t < 1.4) this.jeon(o.gift, cx + (facingRight ? 8 : -8), y + 16, 0);
-      const ph = (sim.clock * 1.2) % 1;
-      this.glyph(GLYPH_HEART, cx - 2, Math.round(y - 6 - ph * 6), '#ff7f9a');
-    }
   }
 
   /** 지금 아이 동작 */
@@ -1052,7 +1022,7 @@ export class Renderer {
     let x = Math.round(sim.kid.x) - Math.floor(KID_W / 2);
     // 먹을 때는 소쿠리 쪽으로 몸을 쑥 숙인다 (팔을 뻗지 않음)
     const y = L.kidTop + (look.pose === 'walk' ? look.frame : look.pose === 'duck' ? -3 : 0);
-    if (look.pose === 'panic' || (look.pose === 'busted' && sim.phaseTime < 0.6)) x += Math.floor(sim.clock * 30) % 2 ? 1 : -1;
+    if ((look.pose === 'panic' && sim.kid.stun > KID.STUN - 0.8) || (look.pose === 'busted' && sim.phaseTime < 0.6)) x += Math.floor(sim.clock * 30) % 2 ? 1 : -1;
     this.ctx.fillStyle = 'rgba(60,40,30,0.25)';
     this.ctx.fillRect(x + 6, L.kidFeet - 1, KID_W - 12, 2);
     if (this.char && this.char.walk.naturalWidth > 0) {
@@ -1104,18 +1074,36 @@ export class Renderer {
       this.glyph(GLYPH_NOTE, x - 4, y + 2, P.ink);
     }
     if (look.pose === 'panic') {
-      this.bubble(x + KID_W / 2, y - 12, GLYPH_EX, P.red, P.white);
-      this.sweat(x + KID_W - 2, y + 4, sim.clock);
-    } else if (isEating(sim) && isFocus(sim.mom.state) && sim.mom.state !== 'focusSweep' && sim.mom.state !== 'focusStare') {
-      // 감시 예고 중인데 아직 먹고 있음: 식은땀
-      this.sweat(x + KID_W - 2, y + 4, sim.clock);
+      if (k.stun > KID.STUN - 0.8) {
+        this.bubble(x + KID_W / 2, y - 12, GLYPH_EX, P.red, P.white);
+        this.sweat(x + KID_W - 2, y + 4, sim.clock);
+      } else {
+        // 꽁꽁 얼어붙음: 하늘색 눈송이가 둘레에서 반짝
+        for (let i = 0; i < 6; i++) {
+          if ((Math.floor(sim.clock * 5) + i) % 3 === 0) continue;
+          const a = (i / 6) * Math.PI * 2 + sim.clock * 0.6;
+          const sx = Math.round(k.x + Math.cos(a) * (KID_W / 2 + 2));
+          const sy = Math.round(y + 14 + Math.sin(a) * 12);
+          this.R(sx, sy - 1, 1, 3, '#bfe4ff');
+          this.R(sx - 1, sy, 3, 1, '#bfe4ff');
+          this.R(sx, sy, 1, 1, '#ffffff');
+        }
+      }
+      return;
     }
+    // 하늘색 땀: 의심도가 오를수록 많이 (50↑ 한 방울, 75↑ 두 방울), 엄마가 보려는데 먹고 있으면 식은땀
+    if (k.stun > 0 || isFever(sim)) return;
+    const drops = sim.suspicion >= 75 ? 2 : sim.suspicion >= 50 ? 1 : 0;
+    const cold = isEating(sim) && isFocus(sim.mom.state) && sim.mom.state !== 'focusSweep' && sim.mom.state !== 'focusStare';
+    if (drops >= 1 || cold) this.sweat(x + KID_W - 2, y + 4, sim.clock);
+    if (drops >= 2 || (cold && drops >= 1)) this.sweat(x + 2, y + 6, sim.clock + 0.4);
   }
 
   private sweat(x: number, y: number, clock: number) {
     const dy = Math.floor(clock * 4) % 3;
-    this.R(x, y + dy, 1, 2, '#9fc6e8');
-    this.R(x - 1, y + dy + 2, 3, 1, '#9fc6e8');
+    this.R(x, y + dy, 1, 1, '#bfe4ff');
+    this.R(x - 1, y + dy + 1, 3, 2, '#7cc4f4');
+    this.R(x, y + dy + 3, 1, 1, '#4a9ad8');
   }
 
   /**
@@ -1134,6 +1122,7 @@ export class Renderer {
     const bx = Math.min(this.W - 6, Math.max(6, face.x + 20));
     const by = Math.max(1, top - 4);
     if (state === 'happy') {
+      if (sim.mom.t < 1.0) return;
       for (let i = 0; i < 3; i++) {
         const ph = (sim.clock * 0.8 + i / 3) % 1;
         this.glyph(GLYPH_HEART, Math.round(face.x - 14 + i * 12), Math.round(top - 4 - ph * 10), i % 2 ? '#ff7f9a' : '#ff9ab0');
@@ -1141,7 +1130,9 @@ export class Renderer {
       return;
     }
     if (sim.phase !== 'play') return;
-    if (state === 'suspectTurn' || state === 'leaveAlert' || (state === 'suspectWatch' && Math.floor(sim.clock * 4) % 2)) {
+    // 집중 감시의 큰 빨간 느낌표는 화면(DOM)이 그린다
+    if (state === 'suspectTurn' || state === 'suspectWatch') return;
+    if (state === 'leaveAlert') {
       this.bubble(bx, by, GLYPH_EX, P.red, P.white);
       return;
     }

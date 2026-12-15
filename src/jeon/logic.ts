@@ -3,11 +3,12 @@
 // 핵심: 엄마와 오빠의 행동을 보고 판단하는 눈치싸움
 //  - 바구니의 전은 고정 위치의 개별 객체. 손 닿는 범위의 전만 먹을 수 있고, 먹으면 그 자리만 빈다.
 //  - 엄마는 전을 부치다가 주변 살피기 · 갑자기 뒤돌아보기 · 집중 감시(가끔 페이크) · 다가가기 · 리필을 한다.
-//    모든 행동은 판정 전에 전조(뒤집개 멈춤, 고개 돌림, 상체 들기)가 있다.
-//  - 엄마가 볼 때 먹다가 걸리면 의심도 +40. 전을 먹을 때도 조금씩 오르고, 쉬면 초당 7씩 내려간다.
+//    모든 행동은 판정 전에 전조(젓가락 멈춤, 고개 돌림, 상체 들기)가 있다.
+//  - 엄마가 볼 때 먹다가 걸리면 '전 그만 먹으랬지!!' 의심도 +45, 5초 동안 얼어붙어 움직일 수 없다.
+//    전을 먹을 때도 의심도가 조금씩 오르고, 쉬면 초당 7씩 내려간다.
 //  - 의심도 100 → '엄마가 의심해!' 1초 전조 뒤 5초 집중 감시. 그동안 새로 먹다 걸리면 탈락, 넘기면 의심도 50.
-//  - 한 종류의 마지막 전을 먹으면 접시가 텅 비어 탈락.
-//  - 오빠는 예고(발소리) 뒤 지나가며, 먹는 걸 실제로 보면 '너 뭐 먹어?' → 반응 시간 안에 멈추거나 전을 나눠 주면 넘어간다.
+//  - 엄마가 리필하면 소쿠리의 전이 처음보다 더 많이 쌓인다 (종류마다 최대 12개).
+//  - 오빠는 예고(발소리) 뒤 지나가며, 먹는 걸 실제로 보면 '너 뭐 먹어?' → 반응 시간 안에 멈추면 넘어가고, 계속 먹으면 고자질한다.
 //  - 연속으로 먹으면 콤보 배율, 뜨거운 전은 호호 불어 빨리 식힐 수 있다.
 //  - 마지막 10초: 손님이 와서 엄마가 자리를 비우는 피버 타임.
 //  - 60초가 끝났을 때 5개 이상 먹었으면 성공.
@@ -77,10 +78,10 @@ export type EatState = 'idle' | 'reach' | 'chew' | 'swallow';
 export const SMUG_POSES = ['whistle', 'lookUp', 'scratch', 'handsBack', 'toeTap'] as const;
 export type SmugPose = (typeof SMUG_POSES)[number];
 
-export type OppaPhase = 'none' | 'wait' | 'warn' | 'walk' | 'pause' | 'spot' | 'point' | 'share' | 'done';
+export type OppaPhase = 'none' | 'wait' | 'warn' | 'walk' | 'pause' | 'spot' | 'point' | 'done';
 
 /** 탈락·실패 원인 */
-export type Cause = { kind: 'caught' } | { kind: 'empty'; type: number } | { kind: 'tooFew' } | null;
+export type Cause = { kind: 'caught' } | { kind: 'tooFew' } | null;
 
 export interface FrameInput {
   /** 전 먹기 버튼을 누르고 있는가 */
@@ -90,7 +91,6 @@ export interface FrameInput {
   /** 이번 프레임에 호호 분 횟수 */
   blow?: number;
   /** 이번 프레임에 '전 나눠주기'를 눌렀는가 */
-  bribe?: boolean;
 }
 
 export type SimEvent =
@@ -124,9 +124,6 @@ export type SimEvent =
   | 'oppaSpot'
   | 'oppaMiss'
   | 'tattle'
-  | 'bribe'
-  | 'lowFood'
-  | 'lastFood'
   | 'missionDone'
   | 'doorbell'
   | 'feverStart'
@@ -135,8 +132,7 @@ export type SimEvent =
   | 'tooFew'
   | 'end'
   | 'result'
-  | 'tutStep'
-  | 'tutDone';
+;
 
 /** 바구니 속 전 하나 (고정 위치) */
 export interface Slot {
@@ -151,8 +147,6 @@ export interface Slot {
   heat: number;
 }
 
-export type TutStep = 'move' | 'eat' | 'look' | 'rest' | 'last' | 'share' | 'goal';
-export const TUT_STEPS: readonly TutStep[] = ['move', 'eat', 'look', 'rest', 'last', 'share', 'goal'];
 
 export interface Sim {
   phase: Phase;
@@ -231,9 +225,7 @@ export interface Sim {
     spotted: boolean;
     tattled: boolean;
     /** 전을 받아 먹음 */
-    bribed: boolean;
     /** 나눠 준 전 종류 */
-    gift: number;
     line: string;
   };
   /** 콤보: 현재 연속 수, 마지막으로 다 먹은 뒤 경과, 최고 */
@@ -245,14 +237,12 @@ export interface Sim {
   cleanBest: number;
   fever: { phase: 'wait' | 'alert' | 'leave' | 'on'; t: number };
   /** 종류별 '얼마 안 남았어' 경고를 한 단계씩 한 번만 알림 (0 없음 · 1 적음 · 2 마지막) */
-  lowWarned: number[];
   eaten: number;
   byType: number[];
   score: number;
   gameOver: boolean;
   cleared: boolean;
   /** 튜토리얼 진행 (null이면 본 게임) */
-  tutorial: { step: number; t: number; retry: boolean; started: boolean } | null;
 }
 
 export type Rng = () => number;
@@ -316,20 +306,18 @@ export function createSim(): Sim {
       lineLevel: 0,
       lineCooldown: 0,
     },
-    oppa: { phase: 'wait', at: -1, x: -20, dir: 1, t: 0, stepT: 0, speed: 36, pauseX: NaN, spotted: false, tattled: false, bribed: false, gift: -1, line: '' },
+    oppa: { phase: 'wait', at: -1, x: -20, dir: 1, t: 0, stepT: 0, speed: 36, pauseX: NaN, spotted: false, tattled: false, line: '' },
     combo: { n: 0, since: 99, best: 0 },
     mission: null,
     hotEaten: 0,
     cleanRun: 0,
     cleanBest: 0,
     fever: { phase: 'wait', t: 0 },
-    lowWarned: JEON_TYPES.map(() => 0),
     eaten: 0,
     byType: JEON_TYPES.map(() => 0),
     score: 0,
     gameOver: false,
     cleared: false,
-    tutorial: null,
   };
 }
 
@@ -340,15 +328,6 @@ export function startGame(sim: Sim, rng: Rng = Math.random) {
   sim.mission = { def: MISSIONS[Math.min(MISSIONS.length - 1, Math.floor(rng() * MISSIONS.length))], done: false };
 }
 
-/** 튜토리얼 시작: 시간·무작위 이벤트 없이 단계별로 */
-export function startTutorial(sim: Sim) {
-  const clock = sim.clock;
-  Object.assign(sim, createSim(), { phase: 'play', clock });
-  sim.tutorial = { step: 0, t: 0, retry: false, started: false };
-  sim.oppa.phase = 'none';
-  sim.mom.nextActIn = 999;
-  sim.kid.x = KID.MIN_X;
-}
 
 export function resetToIdle(sim: Sim) {
   const clock = sim.clock;
@@ -402,14 +381,12 @@ export function missionProgress(sim: Sim): number {
       return sim.hotEaten;
     case 'clean':
       return sim.cleanBest;
-    case 'share':
-      return sim.oppa.bribed ? 1 : 0;
   }
 }
 
 function checkMission(sim: Sim, events: SimEvent[]) {
   const m = sim.mission;
-  if (!m || m.done || sim.tutorial) return;
+  if (!m || m.done) return;
   if (missionProgress(sim) >= m.def.target) {
     m.done = true;
     sim.score += m.def.bonus;
@@ -464,7 +441,6 @@ export function refillOne(sim: Sim, rng: Rng, events: SimEvent[], type = -1) {
     empty[i].heat = FRESH.COOL_TIME;
   }
   sim.lastRefill = { type: t, count: n, t: 0 };
-  sim.lowWarned[t] = 0;
   events.push('refill');
 }
 
@@ -477,7 +453,7 @@ function setMom(sim: Sim, state: MomState, duration: number) {
 
 function backToCook(sim: Sim, rng: Rng) {
   setMom(sim, 'cook', 999);
-  sim.mom.nextActIn = sim.tutorial ? 999 : actGap(sim.elapsed, rng);
+  sim.mom.nextActIn = actGap(sim.elapsed, rng);
 }
 
 /** 엄마가 볼 때 걸리지 않고 넘어감 → 시치미 */
@@ -525,7 +501,7 @@ function startAct(sim: Sim, act: Act, rng: Rng, events: SimEvent[]) {
       events.push('focus');
       break;
     case 'focus':
-      m.fake = !sim.tutorial && rng() < lerp(FOCUS.FAKE_EARLY, FOCUS.FAKE_LATE, progress(sim));
+      m.fake = rng() < lerp(FOCUS.FAKE_EARLY, FOCUS.FAKE_LATE, progress(sim));
       setMom(sim, 'focusStop', FOCUS.STOP);
       sim.beatT = AUDIO.HEARTBEAT_EVERY;
       events.push('focus');
@@ -539,6 +515,11 @@ function startAct(sim: Sim, act: Act, rng: Rng, events: SimEvent[]) {
       setMom(sim, 'refill', REFILL.DURATION);
       break;
   }
+}
+
+/** 게임 방법 그림용: 엄마 행동을 바로 시킨다 (페이크 없음) */
+export function forceAct(sim: Sim, act: 'glance' | 'quick' | 'focus' | 'approach' | 'refill') {
+  startAct(sim, act, () => 0.99, []);
 }
 
 function startSuspect(sim: Sim, events: SimEvent[]) {
@@ -559,7 +540,7 @@ function stepMom(sim: Sim, dt: number, rng: Rng, events: SimEvent[]) {
       startSuspect(sim, events);
     } else {
       // 오빠가 예고·지나가는 동안, 리필 타임 동안은 행동을 미룬다 (이벤트가 겹치지 않게)
-      const oppaBusy = sim.oppa.phase === 'warn' || sim.oppa.phase === 'walk' || sim.oppa.phase === 'pause' || sim.oppa.phase === 'spot' || sim.oppa.phase === 'point' || sim.oppa.phase === 'share';
+      const oppaBusy = sim.oppa.phase === 'warn' || sim.oppa.phase === 'walk' || sim.oppa.phase === 'pause' || sim.oppa.phase === 'spot' || sim.oppa.phase === 'point';
       if (!oppaBusy && sim.refillTime.phase !== 'on') m.nextActIn -= dt;
       if (m.nextActIn <= 0) startAct(sim, pickAct(sim, rng), rng, events);
     }
@@ -643,7 +624,7 @@ function stepMomLine(sim: Sim, dt: number, events: SimEvent[]) {
   }
   m.lineCooldown = Math.max(0, m.lineCooldown - dt);
   const level = suspicionLevel(sim.suspicion);
-  if (m.state !== 'cook' || sim.gameOver || sim.tutorial) {
+  if (m.state !== 'cook' || sim.gameOver) {
     m.lineLevel = Math.min(m.lineLevel, level);
     return;
   }
@@ -766,7 +747,6 @@ function checkLook(sim: Sim, events: SimEvent[]) {
     // 의심 감시 전에 입에 넣은 전은 봐준다 (새로 집거나, 감시 중에 문 전만)
     const fresh = k.headDown || k.eat === 'reach' || (isMouthFull(sim) && k.grabAt >= m.watchFrom);
     if (!fresh) return;
-    if (sim.tutorial) return;
     k.stun = KID.STUN;
     bust(sim, { kind: 'caught' }, SUSPECT.BUSTED_LINE, events);
     events.push('caught');
@@ -777,8 +757,9 @@ function checkLook(sim: Sim, events: SimEvent[]) {
   k.smug = null;
   breakRun(sim);
   events.push('caught');
-  if (!sim.tutorial) addSuspicion(sim, SUSPICION.FOCUS_CAUGHT);
+  addSuspicion(sim, SUSPICION.FOCUS_CAUGHT);
   setMom(sim, 'angry', FOCUS.CAUGHT_REACT);
+  say(sim, MOM_LINES.CAUGHT_LINE, FOCUS.CAUGHT_REACT + 0.6);
   m.caughtThis = true;
   if (k.eat === 'reach') {
     k.eat = 'idle';
@@ -790,24 +771,6 @@ function checkLook(sim: Sim, events: SimEvent[]) {
 
 // ───────── 오빠 ─────────
 
-/** 오빠가 지금 전 나눠주기를 받을 수 있는가 */
-export function canBribe(sim: Sim): boolean {
-  return sim.oppa.phase === 'spot' && !sim.oppa.bribed && bribeType(sim) >= 0;
-}
-
-/** 나눠 줄 전: 2개 이상 남은 종류 중 가장 많이 남은 것 (접시를 비우지 않게) */
-export function bribeType(sim: Sim): number {
-  let best = -1;
-  let n = 1;
-  for (let t = 0; t < JEON_TYPES.length; t++) {
-    const r = remainingOf(sim, t);
-    if (r > n) {
-      best = t;
-      n = r;
-    }
-  }
-  return best;
-}
 
 function oppaBeginWalk(sim: Sim, rng: Rng, events: SimEvent[]) {
   const o = sim.oppa;
@@ -820,7 +783,7 @@ function oppaBeginWalk(sim: Sim, rng: Rng, events: SimEvent[]) {
   events.push('oppaEnter');
 }
 
-function stepOppa(sim: Sim, dt: number, rng: Rng, events: SimEvent[], input: FrameInput) {
+function stepOppa(sim: Sim, dt: number, rng: Rng, events: SimEvent[]) {
   const o = sim.oppa;
   const m = sim.mom;
   if (o.phase === 'wait' && o.at < 0) o.at = lerp(OPPA.AT_MIN, OPPA.AT_MAX, rng()) * GAME.DURATION;
@@ -878,22 +841,7 @@ function stepOppa(sim: Sim, dt: number, rng: Rng, events: SimEvent[], input: Fra
     return;
   }
   if (o.phase === 'spot') {
-    if (input.bribe && canBribe(sim)) {
-      // 전 하나를 건넨다: 바구니에서 빠지지만 점수는 없음
-      const t = bribeType(sim);
-      const s = sim.slots.find((q) => q.type === t && q.has)!;
-      s.has = false;
-      s.fresh = false;
-      o.gift = t;
-      o.bribed = true;
-      o.phase = 'share';
-      o.t = 0;
-      o.line = OPPA.BRIBE_KID;
-      events.push('bribe');
-      checkMission(sim, events);
-      return;
-    }
-    const reactTime = sim.tutorial ? 999 : OPPA.REACT;
+    const reactTime = OPPA.REACT;
     if (o.t >= reactTime) {
       if (isEating(sim) && !isFever(sim)) {
         o.tattled = true;
@@ -910,14 +858,6 @@ function stepOppa(sim: Sim, dt: number, rng: Rng, events: SimEvent[], input: Fra
         o.line = OPPA.MISS_LINE;
         events.push('oppaMiss');
       }
-    }
-    return;
-  }
-  if (o.phase === 'share') {
-    if (o.t >= OPPA.SHARE_TIME * 0.45 && o.line === OPPA.BRIBE_KID) o.line = OPPA.BRIBE_OPPA;
-    if (o.t >= OPPA.SHARE_TIME) {
-      o.phase = 'walk';
-      o.t = 0;
     }
     return;
   }
@@ -1007,17 +947,6 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
           events.push('grab');
           if (k.mouthFresh) events.push('hotBite');
           addSuspicion(sim, Math.round(suspicionOf(t) * (k.mouthFresh ? FRESH.SUSPICION_MULT : 1)));
-          // 남은 개수 경고 / 마지막 전을 먹으면 접시가 텅 → 탈락
-          const left = remainingOf(sim, s.type);
-          if (left === 0 && !sim.tutorial) {
-            bust(sim, { kind: 'empty', type: s.type }, MOM_LINES.EMPTY_LINE, events);
-          } else if (left === 1 && sim.lowWarned[s.type] < 2) {
-            sim.lowWarned[s.type] = 2;
-            events.push('lastFood');
-          } else if (left <= BASKET.LOW_AT && sim.lowWarned[s.type] < 1) {
-            sim.lowWarned[s.type] = 1;
-            events.push('lowFood');
-          }
         } else {
           k.reach = 0;
           k.slot = nearestSlot(sim, k.x);
@@ -1102,7 +1031,6 @@ function stepRefillTime(sim: Sim, dt: number, events: SimEvent[]) {
     s.heat = FRESH.COOL_TIME;
     n++;
   }
-  sim.lowWarned = JEON_TYPES.map(() => 0);
   sim.lastRefill = { type: -1, count: n, t: 0 };
   events.push('refillTimeDone');
 }
@@ -1146,7 +1074,6 @@ function stepSuspicion(sim: Sim, dt: number) {
 }
 
 function stepSounds(sim: Sim, dt: number, events: SimEvent[]) {
-  if (sim.tutorial) return;
   sim.tickT += dt;
   const interval = tickInterval(GAME.DURATION - sim.elapsed);
   if (sim.tickT >= interval) {
@@ -1160,100 +1087,6 @@ function stepSounds(sim: Sim, dt: number, events: SimEvent[]) {
       events.push('heartbeat');
     }
   }
-}
-
-// ───────── 튜토리얼 ─────────
-
-function tutNext(sim: Sim, events: SimEvent[]) {
-  const tu = sim.tutorial!;
-  tu.step += 1;
-  tu.t = 0;
-  tu.retry = false;
-  tu.started = false;
-  events.push('tutStep');
-  const step = TUT_STEPS[tu.step];
-  if (step === 'rest') {
-    sim.suspicion = 70;
-  } else if (step === 'last') {
-    // 애호박전을 2개만 남겨 깜빡이게
-    sim.slots.filter((s) => s.type === 0).forEach((s, i) => (s.has = i < 2));
-    sim.lowWarned[0] = 1;
-  } else if (step === 'share') {
-    sim.slots.filter((s) => s.type === 0).forEach((s) => (s.has = true));
-    sim.oppa.phase = 'wait';
-    sim.oppa.at = 0;
-    sim.oppa.spotted = false;
-  }
-  if (step === undefined) {
-    sim.tutorial = null;
-    events.push('tutDone');
-  }
-}
-
-function stepTutorial(sim: Sim, dt: number, rng: Rng, events: SimEvent[]) {
-  const tu = sim.tutorial!;
-  tu.t += dt;
-  const step = TUT_STEPS[tu.step];
-  const m = sim.mom;
-  switch (step) {
-    case 'move': {
-      // 동태전 근처로
-      const i = nearestSlot(sim, sim.kid.x);
-      if (i >= 0 && sim.slots[i].type === 1) tutNext(sim, events);
-      break;
-    }
-    case 'eat':
-      if (events.includes('swallow')) tutNext(sim, events);
-      break;
-    case 'look':
-      // 엄마가 진짜 집중 감시를 한 번 한다. 걸리면 다시
-      if (events.includes('caught')) tu.retry = true;
-      if (m.state === 'cook') {
-        if (!tu.started && tu.t >= 1.2) {
-          tu.started = true;
-          startAct(sim, 'focus', rng, events);
-        } else if (tu.started) {
-          if (tu.retry) {
-            tu.retry = false;
-            tu.started = false;
-            tu.t = 0;
-          } else tutNext(sim, events);
-        }
-      }
-      break;
-    case 'rest':
-      if (sim.suspicion <= 35) tutNext(sim, events);
-      break;
-    case 'last':
-      if (tu.t >= 4) tutNext(sim, events);
-      // 마지막 하나까지 먹으면 다시 채워 준다
-      if (remainingOf(sim, 0) === 0) sim.slots.filter((s) => s.type === 0).forEach((s, i) => (s.has = i < 2));
-      break;
-    case 'share':
-      // 오빠가 와서 아이를 발견하면 나눠 줄 때까지 기다린다
-      if (sim.oppa.phase === 'walk' && !sim.oppa.spotted && Math.abs(sim.oppa.x - sim.kid.x) < 26) {
-        sim.oppa.spotted = true;
-        sim.oppa.phase = 'spot';
-        sim.oppa.t = 0;
-        sim.oppa.line = OPPA.SPOT_LINE;
-        events.push('oppaSpot');
-      }
-      if (sim.oppa.phase === 'done' && sim.oppa.bribed) tutNext(sim, events);
-      if (sim.oppa.phase === 'done' && !sim.oppa.bribed) {
-        sim.oppa.phase = 'wait';
-        sim.oppa.at = 0;
-        sim.oppa.spotted = false;
-      }
-      break;
-    case 'goal':
-      if (tu.t >= 3) tutNext(sim, events);
-      break;
-  }
-}
-
-/** 튜토리얼 건너뛰기 */
-export function skipTutorial(sim: Sim) {
-  resetToIdle(sim);
 }
 
 // ───────── 한 프레임 ─────────
@@ -1282,17 +1115,6 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       break;
     }
     case 'play': {
-      if (sim.tutorial) {
-        stepOppa(sim, dt, rng, events, input);
-        stepMom(sim, dt, rng, events);
-        stepCool(sim, dt);
-        stepKid(sim, dt, input, events);
-        checkLook(sim, events);
-        stepSuspicion(sim, dt);
-        stepTutorial(sim, dt, rng, events);
-        if (!sim.tutorial) resetToIdle(sim);
-        break;
-      }
       sim.elapsed = Math.min(GAME.DURATION, sim.elapsed + dt);
       if (sim.lastRefill) sim.lastRefill.t += dt;
       if (!sim.gaugeHidden && sim.elapsed >= SUSPICION.HIDE_AT) {
@@ -1301,8 +1123,7 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       }
       stepSounds(sim, dt, events);
       if (!sim.gameOver) stepFever(sim, dt, events);
-      if (!isMomAway(sim)) stepOppa(sim, dt, rng, events, input);
-      else if (sim.oppa.phase === 'walk' || sim.oppa.phase === 'share' || sim.oppa.phase === 'pause') stepOppa(sim, dt, rng, events, { ...input, bribe: false });
+      if (!isMomAway(sim) || sim.oppa.phase === 'walk' || sim.oppa.phase === 'pause') stepOppa(sim, dt, rng, events);
       if (!sim.gameOver && !isMomAway(sim)) stepRefillTime(sim, dt, events);
       if (!sim.gameOver) {
         if (isMomAway(sim)) {
@@ -1342,7 +1163,7 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
           // 고득점이면 엄마가 돌아와 웃는다 (해피엔딩)
           if (sim.score >= GOAL.MASTER_SCORE) {
             setMom(sim, 'happy', 99);
-            say(sim, '아이고, 우리 막내 많이 먹었네~ 하나 더 먹어!', 99);
+            say(sim, MOM_LINES.MASTER_LINE, 99);
           }
           events.push('cleared');
         }

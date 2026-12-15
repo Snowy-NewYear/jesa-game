@@ -13,6 +13,7 @@ import {
   JEON_TYPES,
   KID,
   MISSIONS,
+  MOM_LINES,
   OPPA,
   QUICK,
   REFILL_TIME,
@@ -23,8 +24,6 @@ import {
   tickInterval,
 } from './constants';
 import {
-  bribeType,
-  canBribe,
   createSim,
   formatClock,
   isLooking,
@@ -32,9 +31,7 @@ import {
   missionProgress,
   remainingOf,
   startGame,
-  startTutorial,
   stepSim,
-  TUT_STEPS,
   type FrameInput,
   type MomState,
   type Sim,
@@ -226,6 +223,14 @@ describe('엄마의 행동', () => {
     expect(sim.suspicion).toBeGreaterThanOrEqual(SUSPICION.FOCUS_CAUGHT);
     expect(sim.combo.n).toBe(0);
     expect(sim.gameOver).toBe(false);
+    // '전 그만 먹으랬지!!' + 5초 동안 꼼짝 못 함
+    expect(sim.mom.line).toBe(MOM_LINES.CAUGHT_LINE);
+    expect(sim.kid.stun).toBeGreaterThan(KID.STUN - 0.5);
+    const x = sim.kid.x;
+    run(sim, KID.STUN - 0.6, () => ({ eat: true, dir: 1 }));
+    expect(sim.kid.x).toBe(x);
+    run(sim, 0.8, () => ({ eat: false, dir: 1 }));
+    expect(sim.kid.x).toBeGreaterThan(x);
   });
 
   it('전조 때 손을 떼면 걸리지 않는다', () => {
@@ -313,52 +318,35 @@ describe('오빠', () => {
     expect(sim.eaten).toBeGreaterThanOrEqual(before);
   });
 
-  it('전 나눠주기: 고자질 안 함, 바구니에서 빠지지만 점수는 그대로, 한 번만', () => {
-    const sim = oppaSim();
-    run(sim, OPPA.WARN + 0.1);
-    sim.oppa.x = sim.oppa.dir > 0 ? 30 : 82;
-    sim.oppa.pauseX = NaN;
-    sim.kid.x = sim.oppa.x + sim.oppa.dir * 14;
-    run(sim, 0.4, () => hold);
-    expect(canBribe(sim)).toBe(true);
-    const t = bribeType(sim);
-    const left = remainingOf(sim, t);
-    const score = sim.score;
-    const ev = run(sim, DT, () => ({ ...hold, bribe: true }));
-    expect(ev).toContain('bribe');
-    expect(remainingOf(sim, t)).toBe(left - 1);
-    expect(sim.score).toBe(score);
-    const ev2 = run(sim, OPPA.SHARE_TIME + 3, () => hold);
-    expect(ev2).not.toContain('tattle');
-    expect(sim.oppa.bribed).toBe(true);
-    expect(canBribe(sim)).toBe(false);
-  });
-
-  it('나눠 줄 전(2개 이상 남은 종류)이 없으면 나눠주기 불가', () => {
+  it('오빠는 고자질만 한다 (전 나눠주기 없음)', () => {
     const sim = toPlay();
-    sim.slots.forEach((s) => (s.has = false));
-    for (let t = 0; t < JEON_TYPES.length; t++) sim.slots.find((s) => s.type === t)!.has = true;
-    sim.oppa.phase = 'spot';
-    expect(bribeType(sim)).toBe(-1);
-    expect(canBribe(sim)).toBe(false);
+    expect('bribed' in sim.oppa).toBe(false);
+    expect(MISSIONS.some((m) => (m.kind as string) === 'share')).toBe(false);
   });
 });
 
-describe('음식 소진', () => {
-  it('3개 이하 → 경고, 1개 → 마지막 하나, 다 먹으면 접시가 텅 비어 탈락', () => {
+describe('음식 소진 · 리필', () => {
+  it('한 종류를 마지막 하나까지 다 먹어도 탈락하지 않는다', () => {
     const sim = toPlay();
     const t = 1;
-    sim.slots.filter((s) => s.type === t).slice(0, 4).forEach((s) => (s.has = false)); // 4개
-    const e1 = eatOne(sim, t); // 3
-    expect(e1).toContain('lowFood');
-    eatOne(sim, t); // 2
-    const e3 = eatOne(sim, t); // 1
-    expect(e3).toContain('lastFood');
+    sim.slots.filter((s) => s.type === t && s.has).slice(0, BASKET.START_PER_TYPE - 1).forEach((s) => (s.has = false));
+    expect(remainingOf(sim, t)).toBe(1);
+    const ev = eatOne(sim, t);
+    expect(ev).toContain('swallow');
+    expect(remainingOf(sim, t)).toBe(0);
     expect(sim.gameOver).toBe(false);
-    standAt(sim, t);
-    grabOne(sim); // 0
-    expect(sim.gameOver).toBe(true);
-    expect(sim.lastCause).toEqual({ kind: 'empty', type: t });
+    expect(sim.lastCause).toBeNull();
+  });
+
+  it('리필하면 처음보다 더 많이 쌓인다', () => {
+    const sim = toPlay();
+    const before = sim.slots.filter((s) => s.has).length;
+    expect(before).toBe(BASKET.START_PER_TYPE * JEON_TYPES.length);
+    sim.elapsed = REFILL_TIME.AT - 0.1;
+    run(sim, 0.2 + REFILL_TIME.DURATION);
+    const after = sim.slots.filter((s) => s.has).length;
+    expect(after).toBe(BASKET.MAX_PER_TYPE * JEON_TYPES.length);
+    expect(after).toBeGreaterThan(before);
   });
 });
 
@@ -420,7 +408,7 @@ describe('뜨거운 전 · 호호 불기', () => {
 describe('리필 타임', () => {
   it('30초에 엄마가 바쁜 동안 감시가 없고, 끝나면 빈 자리가 뜨거운 전으로 찬다', () => {
     const sim = toPlay();
-    sim.slots.filter((s) => s.type === 1).slice(0, 3).forEach((s) => (s.has = false));
+    sim.slots.filter((s) => s.type === 1 && s.has).slice(0, 3).forEach((s) => (s.has = false));
     sim.elapsed = REFILL_TIME.AT - 0.1;
     const ev1 = run(sim, 0.2);
     expect(ev1).toContain('refillTime');
@@ -428,7 +416,7 @@ describe('리필 타임', () => {
     expect(ev2).not.toContain('look');
     expect(ev2).toContain('refillTimeDone');
     expect(sim.slots.every((s) => s.has)).toBe(true);
-    expect(sim.slots.filter((s) => s.fresh)).toHaveLength(3);
+    expect(sim.slots.filter((s) => s.fresh)).toHaveLength(3 + (BASKET.MAX_PER_TYPE - BASKET.START_PER_TYPE) * JEON_TYPES.length);
   });
 });
 
@@ -461,7 +449,6 @@ describe('보너스 미션', () => {
     for (const m of MISSIONS) {
       if (m.kind === 'type') expect(m.target).toBeLessThan(BASKET.MAX_PER_TYPE);
       if (m.kind === 'distinct') expect(m.target).toBeLessThanOrEqual(JEON_TYPES.length);
-      if (m.kind === 'share') expect(OPPA.AT_MAX * GAME.DURATION).toBeLessThan(GAME.DURATION - FEVER.AT_LEFT - OPPA.WARN - 4);
       expect(m.bonus).toBeGreaterThan(0);
     }
   });
@@ -478,27 +465,6 @@ describe('보너스 미션', () => {
     expect(sim.score - before).toBeGreaterThanOrEqual(sim.mission.def.bonus);
     const ev2 = eatOne(sim, 4);
     expect(ev2).not.toContain('missionDone');
-  });
-});
-
-describe('튜토리얼', () => {
-  it('단계별로 직접 조작하며 끝까지 진행된다', () => {
-    const sim = createSim();
-    startTutorial(sim);
-    const seen: number[] = [];
-    const rng = seededRng(3);
-    for (let i = 0; i < 120 * 60 && sim.tutorial; i++) {
-      const step = TUT_STEPS[sim.tutorial.step];
-      let input: FrameInput = idle;
-      if (step === 'move') input = { eat: false, dir: 1 };
-      else if (step === 'eat') input = hold;
-      else if (step === 'share') input = { eat: sim.oppa.phase === 'walk', dir: 0, bribe: sim.oppa.phase === 'spot' };
-      if (!seen.includes(sim.tutorial.step)) seen.push(sim.tutorial.step);
-      stepSim(sim, DT, input, rng);
-    }
-    expect(sim.tutorial).toBeNull();
-    expect(sim.phase).toBe('idle');
-    expect(seen).toHaveLength(TUT_STEPS.length);
   });
 });
 
