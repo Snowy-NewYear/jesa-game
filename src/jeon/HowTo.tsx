@@ -3,12 +3,12 @@
 // 작은 게임을 돌려 그 장면만 반복해서 보여 준다.
 
 import { useEffect, useRef, useState } from 'react';
-import { COMBO, FEVER, GAME, GOAL, MISSIONS, OPPA, REFILL_TIME, SUSPICION } from './constants';
+import { FEVER, FRESH, GAME, GOAL, MISSION, OPPA, REFILL_TIME, SCORE, SUSPICION, missionBonus } from './constants';
 import { createSim, forceAct, stepSim, type FrameInput, type Sim } from './logic';
 import { Renderer, sceneLayout } from './render';
 import { jeonIconUrl } from './sprites';
 
-type Cue = { eat?: boolean; dir?: -1 | 0 | 1; blow?: boolean };
+type Cue = { eat?: boolean; dir?: -1 | 0 | 1 };
 
 interface Page {
   title: string;
@@ -24,8 +24,6 @@ interface Page {
   script: (sim: Sim, t: number, prev: number) => Cue;
   /** 의심 막대를 그림 위에 같이 보여 줄지 */
   gauge?: boolean;
-  /** 아래 버튼 줄에 '호호 불기'도 */
-  blow?: boolean;
   /** 그림 아래 전 그림 줄 */
   icons?: 'all' | 'missions';
 }
@@ -45,7 +43,7 @@ const PAGES: Page[] = [
   {
     title: '② 엄마 조심!',
     lead: '엄마가 폴짝 뛰면 손 떼기!',
-    items: ['엄마가 보는 동안 먹으면 들켜요.'],
+    items: ['엄마가 보는 동안 먹으면 들켜요.', '노란 빛이 엄마의 시야예요. 빛 밖은 안전!'],
     loop: 4.4,
     setup: (s) => (s.kid.x = 50),
     script: (s, t, p) => {
@@ -64,11 +62,11 @@ const PAGES: Page[] = [
     gauge: true,
   },
   {
-    title: '④ 들키면 꼼짝 마!',
-    lead: '5초간 움직일 수 없어요.',
-    items: [`의심도 +${SUSPICION.FOCUS_CAUGHT}`],
+    title: '④ 물음표 쪽을 조심!',
+    lead: '?가 뜬 쪽부터 훑어보고 그쪽을 지켜봐요',
+    items: ['반대쪽으로 피하거나 손을 떼요.', `들키면 5초간 꼼짝 마! (의심도 +${SUSPICION.FOCUS_CAUGHT})`],
     loop: 9,
-    setup: (s) => (s.kid.x = 40),
+    setup: (s) => (s.kid.x = 72),
     script: (s, t, p) => {
       if (at(t, p, 0.6)) forceAct(s, 'focus');
       return { eat: t < 4, dir: t > 3.5 && t < 7 ? 1 : 0 };
@@ -88,17 +86,16 @@ const PAGES: Page[] = [
     script: () => ({ eat: true }),
   },
   {
-    title: '⑥ 뜨거운 전',
-    lead: '30초 후 갓 부친 전 등장!',
-    items: ['점수 1.5배, 먹는 속도는 느려요.', '호호 버튼으로 빨리 식혀요.'],
+    title: '⑥ 갓 부친 전',
+    lead: '30초 후 김 나는 갓 부친 전 등장!',
+    items: [`일반 전 ${SCORE.NORMAL}점, 갓 부친 전 ${SCORE.HOT}점`, `${FRESH.COOL_TIME}초 지나면 식어서 일반 전이 돼요.`],
     loop: 7,
     setup: (s) => {
       s.kid.x = 50;
       s.elapsed = REFILL_TIME.AT - 0.4;
       s.refillTime.phase = 'wait';
     },
-    script: (_s, t) => ({ eat: t > 3 && t < 6.6, blow: t > 3.9 && t < 6 && Math.floor(t * 6) % 2 === 0 }),
-    blow: true,
+    script: (_s, t) => ({ eat: t > 3 && t < 6.6 }),
   },
   {
     title: '⑦ 피버 타임',
@@ -112,9 +109,9 @@ const PAGES: Page[] = [
     script: (_s, t) => ({ eat: t > 2.2, dir: t > 4.5 && t < 5 ? 1 : 0 }),
   },
   {
-    title: '⑧ 성공 조건',
-    lead: `${GAME.DURATION}초 안에 전 ${GOAL.MIN_EAT}개 이상 먹기!`,
-    items: ['집중 감시 중 들키면 탈락!', `${COMBO.WINDOW}초 안에 이어 먹으면 콤보!`, '보너스 미션으로 추가 점수 획득!'],
+    title: '⑧ 미션 · 성공 조건',
+    lead: '의심도 아래 미션 전을 차례대로 먹어요!',
+    items: [`깰 때마다 다음 미션이 나오고 보너스가 커져요 (+${MISSION.FIRST} → +${MISSION.FIRST + MISSION.STEP} → … 최대 +${MISSION.MAX})`, `${GAME.DURATION}초 안에 전 ${GOAL.MIN_EAT}개 이상 먹으면 성공!`],
     loop: 5.5,
     setup: (s) => (s.kid.x = 76),
     script: (_s, t) => ({ eat: t > 0.3 && t < 5.2 }),
@@ -149,7 +146,7 @@ function Scene({ page }: { page: Page }) {
     const fresh = () => {
       sim = Object.assign(createSim(), { phase: 'play' as const });
       sim.elapsed = 8;
-      sim.mission = null;
+      sim.missions.queue = [];
       sim.oppa.phase = 'done';
       sim.refillTime.phase = 'done';
       sim.mom.nextActIn = 999;
@@ -173,7 +170,7 @@ function Scene({ page }: { page: Page }) {
       }
       const c = page.script(sim, t, prev);
       if (sim.mom.state === 'cook') sim.mom.nextActIn = 999;
-      const input: FrameInput = { eat: !!c.eat, dir: c.dir ?? 0, blow: c.blow ? 1 : 0 };
+      const input: FrameInput = { eat: !!c.eat, dir: c.dir ?? 0 };
       stepSim(sim, dt, input, () => 0.5);
       r.draw(sim);
       g.clearRect(0, 0, view.width, view.height);
@@ -228,8 +225,42 @@ function Scene({ page }: { page: Page }) {
         <span className={cue.dir === -1 ? 'is-on' : ''}>◀</span>
         <span className={`howto-pad__eat${cue.eat ? ' is-on' : ''}`}>{cue.eat ? '꾹!' : '먹기'}</span>
         <span className={cue.dir === 1 ? 'is-on' : ''}>▶</span>
-        {page.blow && <span className={`howto-pad__blow${cue.blow ? ' is-on' : ''}`}>호호</span>}
       </div>
+    </div>
+  );
+}
+
+/** 미션 줄 예시: 맨 앞 미션이 0 → 다 채워지면 '클리어!' 하고 다음 미션이 앞으로 (게임과 같은 모양) */
+const DEMO = [4, 2, 5, 0, 3, 1];
+function MissionDemo() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setStep((n) => n + 1), 650);
+    return () => window.clearInterval(id);
+  }, []);
+  // 미션 하나 = 2개 먹기(2칸) + 클리어 표시(1칸)
+  const k = Math.floor(step / 3) % DEMO.length;
+  const p = step % 3;
+  const list = [0, 1, 2].map((i) => ({ type: DEMO[(k + i) % DEMO.length], no: k + i + 1 }));
+  return (
+    <div className="jeon-missions howto-missions">
+      {list.map((m, i) => (
+        <span key={m.no} className={`jeon-mq${i === 0 ? ' is-now' : ''}`}>
+          <img className="jeon-ico" src={jeonIconUrl(m.type)} alt="" />
+          {i === 0 ? (
+            p === 2 ? (
+              <b className="howto-clear">클리어! +{missionBonus(m.no)}</b>
+            ) : (
+              <>
+                <b>{p}/2</b>
+                <em>+{missionBonus(m.no)}</em>
+              </>
+            )
+          ) : (
+            <b>×2</b>
+          )}
+        </span>
+      ))}
     </div>
   );
 }
@@ -243,16 +274,7 @@ function Icons({ kind }: { kind: 'all' | 'missions' }) {
         ))}
       </div>
     );
-  const typed = MISSIONS.filter((m) => m.kind === 'type').slice(0, 3);
-  return (
-    <div className="howto-icons howto-icons--mission">
-      {typed.map((m) => (
-        <span key={m.id}>
-          <img src={jeonIconUrl(m.type ?? 0)} alt="" />×{m.target}
-        </span>
-      ))}
-    </div>
-  );
+  return <MissionDemo />;
 }
 
 /** 게임 방법 (시작 화면의 [게임 방법]으로 연다). 마지막 장의 [시작]은 바로 게임을 시작한다. */

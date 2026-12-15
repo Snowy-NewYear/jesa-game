@@ -98,7 +98,7 @@ export function myAnimal(): string {
 }
 
 export const CELL = 32;
-type Dir = 0 | 1 | 2 | 3; // 앞 · 왼쪽 · 오른쪽 · 뒤
+export type Dir = 0 | 1 | 2 | 3; // 앞 · 왼쪽 · 오른쪽 · 뒤
 /** 서기 시트 칸 순서 → Dir */
 const IDLE_COL: Record<Dir, number> = { 0: 0, 1: 2, 2: 3, 3: 1 };
 
@@ -139,6 +139,11 @@ const walkF = (s: CharSheets, d: Dir, clock: number, dy = 0): CharFrame => ({
   sy: d * CELL,
   dy,
 });
+
+/** 다른 캐릭터(오빠)용: 시트 칸을 그대로 고른다. dir 0 앞 · 1 왼쪽 · 2 오른쪽 · 3 뒤 */
+export function sheetFrame(s: CharSheets, kind: 'walk' | 'idle', dir: Dir, clock: number, dy = 0): CharFrame {
+  return kind === 'walk' ? walkF(s, dir, clock, dy) : idleF(s, dir, dy);
+}
 
 /**
  * 아이 동작 → 마을 캐릭터 칸.

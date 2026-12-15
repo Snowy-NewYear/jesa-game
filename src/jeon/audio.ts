@@ -153,7 +153,8 @@ class JeonAudio {
 
   private tickTock = false;
 
-  play(name: JeonSound) {
+  /** level: 콤보처럼 단계가 있는 소리의 단계 (높을수록 높고 화려하게) */
+  play(name: JeonSound, level = 1) {
     if (!this.ctx || !this.enabled || this.ctx.state !== 'running') return;
     switch (name) {
       case 'tick':
@@ -253,10 +254,14 @@ class JeonAudio {
       case 'fever':
         [659.25, 784, 1046.5, 1318.5].forEach((f, i) => this.tone(f, 0.12, 'square', 0.045, i * 0.06));
         break;
-      case 'combo':
-        this.tone(988, 0.06, 'square', 0.03);
-        this.tone(1318.5, 0.08, 'square', 0.03, 0.06);
+      case 'combo': {
+        // 콤보가 높을수록 한 음씩 올라가고, 5콤보 이상은 화음 한 번 더
+        const up = Math.pow(2, Math.max(0, level - 2) / 6);
+        this.tone(988 * up, 0.06, 'square', 0.03);
+        this.tone(1318.5 * up, 0.08, 'square', 0.03, 0.06);
+        if (level >= 5) this.tone(1760 * up, 0.12, 'square', 0.028, 0.12);
         break;
+      }
       case 'blow':
         this.noise(0.12, 1400, 0.06);
         break;

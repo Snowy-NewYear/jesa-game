@@ -3,14 +3,14 @@
 // → 눈 덮인 앞마당의 전 소쿠리 → 소쿠리 앞에 앉은 내 캐릭터(마을 캐릭터, 없으면 토끼).
 // 엄마 자세·시선, 소쿠리의 전은 모두 logic.ts 값을 그대로 그린다.
 
-import { BASKET, KID, MOM, WORLD, JEON_TYPES, SUSPICION } from './constants';
+import { BASKET, GLANCE, KID, MOM, SIGHT, WORLD, JEON_TYPES, SUSPICION } from './constants';
 import hanokUrl from './assets/yard/o_hanok.png';
 import camAUrl from './assets/yard/o_camA.png';
 import camTree2Url from './assets/yard/o_camTree2.png';
 import plBUrl from './assets/yard/o_plB.png';
 import { loadMomArt, MOM_DY, MOM_FACE, MOM_HAND, MOM_HEAD_W, type MomArt } from './momArt';
-import { CELL, charFrame, loadCharSheets, type CharSheets } from './kidArt';
-import { isEating, isFever, isFocus, isLooking, isMouthFull, nearestSlot, type Sim } from './logic';
+import { CELL, charFrame, loadCharSheets, sheetFrame, type CharSheets } from './kidArt';
+import { isEating, isFever, isFocus, isLooking, isMouthFull, nearestSlot, sightCenterX, type Sim } from './logic';
 import {
   buildJeon,
   buildKid,
@@ -160,6 +160,7 @@ export class Renderer {
   private mom: MomArt | null = null;
   private kidCache = new Map<string, HTMLCanvasElement>();
   private jeonCache = new Map<string, HTMLCanvasElement>();
+  private oppaChar: CharSheets | null = null;
   private oppaSprites = { walkA: buildOppa('walkA').toCanvas(), walkB: buildOppa('walkB').toCanvas(), point: buildOppa('point').toCanvas() } as Record<OppaPose, HTMLCanvasElement>;
   private particles: Particle[] = [];
   private steam: Steam[] = [];
@@ -181,6 +182,8 @@ export class Renderer {
     this.ctx = canvas.getContext('2d')!;
     for (const im of Object.values(this.yard)) im.addEventListener('load', () => (this.bg = this.H ? this.buildBackground() : null));
     void loadCharSheets().then((c) => (this.char = c));
+    // 오빠 = 마을 뱀 캐릭터 시트 그대로 (내 캐릭터와 같은 32×32 칸·비율)
+    void loadCharSheets('snake').then((c) => (this.oppaChar = c));
     void loadMomArt().then((m) => (this.mom = m));
   }
 
@@ -225,7 +228,7 @@ export class Renderer {
   }
   /** 오빠 머리 위 (말풍선 자리) */
   oppaFrac(sim: Sim) {
-    return { x: sim.oppa.x / this.W, y: (sceneLayout(this.H).kidFeet - OPPA_H - 6) / this.H };
+    return { x: sim.oppa.x / this.W, y: (sceneLayout(this.H).kidFeet - CELL - 4) / this.H };
   }
 
   /** 소쿠리 속 한 종류 무더기 위 (경고 문구 자리) */
@@ -471,10 +474,11 @@ export class Renderer {
     this.drawPan(sim, L, dt);
     this.drawMomArms(sim, L);
     this.drawSteam(sim, L, dt);
-    this.drawFocusLight(sim, L, face);
     this.drawBasket(sim, L);
     this.drawKid(sim, L);
     this.drawKidEffects(sim, L);
+    // 엄마 시야는 소쿠리·내 캐릭터 위에 반투명으로 (가려지지 않게)
+    this.drawFocusLight(sim, L, face);
     // 오빠는 내 캐릭터 앞을 지나간다 (잘 보이게)
     this.drawOppa(sim, L);
     // 수풀은 가장 앞
@@ -880,29 +884,38 @@ export class Renderer {
   }
 
   /** 집중 감시 판정 중: 엄마 눈에서 방 전체로 훑는 빛 (가려 주는 곳 없음) */
+  /**
+   * 엄마 시야: 눈에서 아이 줄까지 뻗는 또렷한 빛. 아이 줄에서의 폭이 곧 판정 범위다
+   * (logic inSight: 시선 중심 MOM.BASE_X + gaze×GAZE_PX, 좌우 HALF_PX).
+   * 보는 동작 전부 + 두리번(고개가 충분히 돌아갔을 때)에 그린다.
+   */
   private drawFocusLight(sim: Sim, L: Layout, face: { x: number; eyeY: number }) {
-    if (sim.phase !== 'play') return;
+    if (sim.phase !== 'play' || isFever(sim)) return;
     const st = sim.mom.state;
-    if (!isLooking(st)) return;
+    const glancing = st === 'glance' && Math.abs(sim.mom.gaze) > GLANCE.TURN_MIN;
+    if (!isLooking(st) && !glancing) return;
     const { ctx, W } = this;
-    const ax = MOM.BASE_X + sim.mom.lean;
-    const ay = face.eyeY;
-    const top = L.panTop + PAN.H + 3;
+    // 두 눈에서 시작하는 사다리꼴 빛 → 아이 줄에서 판정 폭(시선 중심 ± HALF_PX)
+    const ey = face.eyeY;
+    const lx = face.x - 6;
+    const rx = face.x + 5;
     const bottom = L.kidFeet + 2;
     const kidRow = L.kidFeet - 14;
-    const caught = sim.mom.caughtThis;
-    const rgb = caught || st === 'suspectWatch' ? '255,120,100' : '255,230,130';
-    const gazeX = ax + sim.mom.gaze * 52;
-    for (let y = top; y <= bottom; y++) {
-      const t = (y - ay) / (kidRow - ay);
-      const x0 = st === 'focusStare' ? Math.round(ax - ax * t) : Math.round(ax + (gazeX - 34 - ax) * t);
-      const x1 = st === 'focusStare' ? Math.round(ax + (W - ax) * t) : Math.round(ax + (gazeX + 34 - ax) * t);
-      for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
-        const edge = x === x0 || x === x1;
-        const a = edge ? 0.5 : (y + Math.floor(sim.clock * 6)) % 4 === 0 ? 0.3 : 0.2;
-        ctx.fillStyle = `rgba(${rgb},${a})`;
-        ctx.fillRect(x, y, 1, 1);
+    const c = sightCenterX(sim);
+    const fill = 'rgba(255,248,200,0.26)';
+    const edge = 'rgba(255,212,60,0.85)';
+    for (let y = ey + 1; y <= bottom; y++) {
+      const t = (y - ey) / (kidRow - ey);
+      const x0 = Math.round(lx + (c - SIGHT.HALF_PX - lx) * t);
+      const x1 = Math.round(rx + (c + SIGHT.HALF_PX - rx) * t);
+      const a = Math.max(0, x0 + 1);
+      const b = Math.min(W - 1, x1 - 1);
+      if (b >= a) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(a, y, b - a + 1, 1);
       }
+      if (x0 >= 0 && x0 < W) this.R(x0, y, 1, 1, edge);
+      if (x1 >= 0 && x1 < W) this.R(x1, y, 1, 1, edge);
     }
   }
 
@@ -937,18 +950,30 @@ export class Renderer {
     }
     // 손이 닿는 전에 작은 반짝임 (먹을 수 있는 곳 안내)
     const target = sim.phase === 'play' && !isMouthFull(sim) ? nearestSlot(sim, sim.kid.x) : -1;
+    // 일반 전 먼저, 갓 부친 전은 김이 잘 보이게 맨 위에
     sim.slots.forEach((s, i) => {
-      if (!s.has) return;
+      if (!s.has || s.fresh) return;
       this.jeon(s.type, s.x, cy + s.dy, s.variant);
       if (i === target && Math.floor(sim.clock * 3) % 2) this.R(s.x, cy + s.dy - 4, 1, 1, P.white);
-      // 갓 나온 전: 하얀 김이 모락모락 + 윤기
-      if (s.fresh) {
-        const ph = (sim.clock * 1.6 + s.x * 0.37) % 1;
-        const sx = s.x + Math.round(Math.sin(sim.clock * 3 + s.x) * 1);
-        this.R(sx, cy + s.dy - 4 - Math.round(ph * 6), 1, 2, `rgba(255,255,255,${(0.85 * (1 - ph)).toFixed(2)})`);
-        this.R(s.x - 2, cy + s.dy - 1, 1, 1, '#fffbe8');
-      }
     });
+    sim.slots.forEach((s, i) => {
+      if (!s.has || !s.fresh) return;
+      this.jeon(s.type, s.x, cy + s.dy, s.variant);
+      if (i === target && Math.floor(sim.clock * 3) % 2) this.R(s.x, cy + s.dy - 4, 1, 1, P.white);
+    });
+    // 갓 부친 전: 김이 모락모락 (세 줄기, 식기 2초 전부터 옅어짐)
+    for (const s of sim.slots) {
+      if (!s.has || !s.fresh) continue;
+      const fade = s.heat > 2 ? 1 : 0.45;
+      const y0 = cy + s.dy - 5;
+      for (let w = 0; w < 3; w++) {
+        const ph = (sim.clock * 1.1 + s.x * 0.37 + w * 0.33) % 1;
+        const sx = s.x - 3 + w * 3 + Math.round(Math.sin(sim.clock * 3 + s.x + w * 2) * 1.5 * ph);
+        const a = 0.95 * (1 - ph) * fade;
+        this.R(sx, y0 - Math.round(ph * 10), 1, 2, `rgba(255,255,255,${a.toFixed(2)})`);
+        if (ph < 0.6) this.R(sx + (w % 2 ? 1 : -1), y0 - Math.round(ph * 10) - 1, 1, 1, `rgba(255,255,255,${(a * 0.6).toFixed(2)})`);
+      }
+    }
     // 방금 리필된 종류: 반짝 뿅
     const r = sim.lastRefill;
     if (r && r.t < 0.7 && sim.phase === 'play') for (const gx of r.type < 0 ? BASKET.GROUP_X : [BASKET.GROUP_X[r.type]]) {
@@ -974,26 +999,41 @@ export class Renderer {
   private drawOppa(sim: Sim, L: Layout) {
     const o = sim.oppa;
     if (o.phase !== 'walk' && o.phase !== 'pause' && o.phase !== 'spot' && o.phase !== 'point') return;
-    const moving = o.phase === 'walk';
-    const pose: OppaPose = o.phase === 'point' ? 'point' : moving ? (Math.floor(sim.clock * 8) % 2 ? 'walkA' : 'walkB') : 'walkA';
-    const img = this.oppaSprites[pose];
-    const x = Math.round(o.x) - Math.floor(OPPA_W / 2);
-    const y = L.kidFeet - 3 - OPPA_H + (pose === 'walkB' ? 1 : 0);
-    this.ctx.fillStyle = 'rgba(60,40,30,0.22)';
-    this.ctx.fillRect(x + 5, L.kidFeet - 4, OPPA_W - 10, 2);
     const facingRight =
       o.phase === 'walk' ? o.dir > 0 : o.phase === 'pause' ? Math.floor(o.t / 0.4) % 2 === 0 : sim.kid.x >= o.x;
-    if (facingRight) this.ctx.drawImage(img, x, y);
-    else {
-      this.ctx.save();
-      this.ctx.translate(x + OPPA_W, y);
-      this.ctx.scale(-1, 1);
-      this.ctx.drawImage(img, 0, 0);
-      this.ctx.restore();
-    }
     const cx = Math.round(o.x);
-    if (o.phase === 'spot') this.bubble(cx, y - 12, GLYPH_Q, '#fff6c8', P.ink);
-    else if (o.phase === 'point') this.bubble(cx, y - 12, GLYPH_EX, P.red, P.white);
+    let top: number;
+    if (this.oppaChar && this.oppaChar.walk.naturalWidth > 0) {
+      // 마을 뱀 시트를 늘이거나 줄이지 않고 1:1로. 발끝을 내 캐릭터 발끝 줄에 맞춘다
+      const side = facingRight ? 2 : 1;
+      const f =
+        o.phase === 'walk'
+          ? sheetFrame(this.oppaChar, 'walk', side, sim.clock)
+          : o.phase === 'point'
+            ? sheetFrame(this.oppaChar, 'idle', 0, sim.clock, Math.floor(o.t / 0.15) % 2 ? -2 : 0) // 앞을 보고 콩콩 (엄마한테 이르기)
+            : sheetFrame(this.oppaChar, 'idle', side, sim.clock);
+      const x = cx - CELL / 2;
+      top = L.kidFeet - CELL - 1 + f.dy;
+      this.ctx.fillStyle = 'rgba(60,40,30,0.22)';
+      this.ctx.fillRect(x + 8, L.kidFeet - 1, CELL - 16, 2);
+      this.ctx.drawImage(f.img, f.sx, f.sy, CELL, CELL, x, top, CELL, CELL);
+      top += 4;
+    } else {
+      const pose: OppaPose = o.phase === 'point' ? 'point' : o.phase === 'walk' ? (Math.floor(sim.clock * 8) % 2 ? 'walkA' : 'walkB') : 'walkA';
+      const img = this.oppaSprites[pose];
+      const x = cx - Math.floor(OPPA_W / 2);
+      top = L.kidFeet - 3 - OPPA_H;
+      if (facingRight) this.ctx.drawImage(img, x, top);
+      else {
+        this.ctx.save();
+        this.ctx.translate(x + OPPA_W, top);
+        this.ctx.scale(-1, 1);
+        this.ctx.drawImage(img, 0, 0);
+        this.ctx.restore();
+      }
+    }
+    if (o.phase === 'spot') this.bubble(cx, top - 12, GLYPH_Q, '#fff6c8', P.ink);
+    else if (o.phase === 'point') this.bubble(cx, top - 12, GLYPH_EX, P.red, P.white);
   }
 
   /** 지금 아이 동작 */
@@ -1137,7 +1177,9 @@ export class Renderer {
       return;
     }
     if (state === 'focusSuspect') {
-      this.bubble(bx, by, GLYPH_Q, P.white, P.ink);
+      // '?'는 엄마가 먼저 훑을 쪽에 뜬다
+      const qx = Math.min(this.W - 6, Math.max(6, face.x + sim.mom.side * 20));
+      this.bubble(qx, by, GLYPH_Q, P.white, P.ink);
       return;
     }
     if (!sim.gaugeHidden || state !== 'cook') return;

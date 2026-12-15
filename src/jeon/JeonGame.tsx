@@ -59,8 +59,9 @@ interface Hud {
   kidX: number;
   kidY: number;
   eaten: number;
-  mission: { def: MissionDef; done: boolean; progress: number } | null;
-  hot: boolean;
+  /** 미션 줄 (맨 앞이 지금 미션) */
+  missions: MissionDef[];
+  missionProgress: number;
   fever: boolean;
 }
 
@@ -85,8 +86,8 @@ const EMPTY_HUD: Hud = {
   kidX: 0.5,
   kidY: 0.8,
   eaten: 0,
-  mission: null,
-  hot: false,
+  missions: [],
+  missionProgress: 0,
   fever: false,
 };
 const HUD_INTERVAL_MS = 50;
@@ -100,34 +101,29 @@ export function darkness(suspicion: number, watching: boolean): number {
   return Math.min(1, base * 0.8 + (watching ? 0.25 : 0));
 }
 
-/** 미션 칩: 전 종류 미션은 글자 대신 전 그림 */
-function MissionChip({ m }: { m: NonNullable<Hud['mission']> }) {
-  const d = m.def;
-  const p = Math.min(m.progress, d.target);
+/**
+ * 미션 줄 (의심도 아래): 전 그림 × 개수로만. 맨 앞이 지금 미션(진행도·보너스), 뒤는 다음에 올 미션.
+ * 맨 앞을 깨면 다음 미션이 앞으로 오고 끝에 새 미션이 붙는다.
+ */
+function MissionRow({ list, progress }: { list: MissionDef[]; progress: number }) {
   return (
-    <span className={`jeon-chip-mission${m.done ? ' is-done' : ''}`} aria-label={`보너스 미션 ${d.label} ${p}/${d.target}`}>
-      <em>미션</em>
-      {m.done ? (
-        <>완료! +{d.bonus}</>
-      ) : d.kind === 'type' ? (
-        <>
-          <img className="jeon-ico" src={jeonIconUrl(d.type ?? 0)} alt="" />
-          {p}/{d.target}
-        </>
-      ) : d.kind === 'distinct' ? (
-        <>
-          전 {d.target}종 {p}/{d.target}
-        </>
-      ) : d.kind === 'hot' ? (
-        <>
-          뜨거운 전 {p}/{d.target}
-        </>
-      ) : (
-        <>
-          안 들키고 {p}/{d.target}
-        </>
-      )}
-    </span>
+    <div className="jeon-missions" aria-label={list.length ? `미션: ${JEON_TYPES[list[0].type].name} ${progress}/${list[0].target}` : ''}>
+      {list.map((m, i) => (
+        <span key={m.no} className={`jeon-mq${i === 0 ? ' is-now' : ''}`}>
+          <img className="jeon-ico" src={jeonIconUrl(m.type)} alt="" />
+          {i === 0 ? (
+            <>
+              <b>
+                {Math.min(progress, m.target)}/{m.target}
+              </b>
+              <em>+{m.bonus}</em>
+            </>
+          ) : (
+            <b>×{m.target}</b>
+          )}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -153,8 +149,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const rendererRef = useRef<Renderer | null>(null);
   const pointersRef = useRef<Record<HoldKey, Set<number>>>({ eat: new Set(), left: new Set(), right: new Set() });
   const keysRef = useRef<Record<HoldKey, boolean>>({ eat: false, left: false, right: false });
-  /** 이번 프레임까지 모인 호호 횟수 */
-  const blowRef = useRef(0);
   const repo = useMemo(() => statsRepository ?? new LocalStorageJeonRepository(), [statsRepository]);
   const [stats, setStats] = useState<JeonStats>(() => repo.load());
   const onGameEndRef = useRef(onGameEnd);
@@ -167,7 +161,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const [outcome, setOutcome] = useState<JeonOutcome | null>(null);
   const [rank, setRank] = useState<RankInfo | 'loading' | null>(null);
   const [held, setHeld] = useState<Record<HoldKey, boolean>>({ eat: false, left: false, right: false });
-  const [popups, setPopups] = useState<{ id: number; x: number; y: number; text: string; kind: 'score' | 'success' | 'penalty' | 'hot' | 'combo' | 'mission' }[]>([]);
+  const [popups, setPopups] = useState<{ id: number; x: number; y: number; text: string; sub?: string; kind: 'score' | 'success' | 'penalty' | 'hot' | 'combo' | 'mission' }[]>([]);
   const [notice, setNoticeState] = useState<{ text: string; prio: number; tone: 'info' | 'warn' | 'fever' } | null>(null);
   const noticeRef = useRef<{ text: string; prio: number; until: number; lastText: string; lastAt: number }>({ text: '', prio: 0, until: 0, lastText: '', lastAt: -99 });
   const [settings, setSettings] = useState<KiteSettings>(() => loadSettings());
@@ -248,7 +242,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
       pointersRef.current[k].clear();
       keysRef.current[k] = false;
     });
-    blowRef.current = 0;
     syncHeld();
   }, [syncHeld]);
 
@@ -331,11 +324,11 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
     (ev: SimEvent, sim: Sim) => {
       const r = rendererRef.current;
       type PopKind = 'score' | 'success' | 'penalty' | 'hot' | 'combo' | 'mission';
-      const pop = (text: string, kind: PopKind, at?: { x: number; y: number }) => {
+      const pop = (text: string, kind: PopKind, at?: { x: number; y: number }, sub?: string) => {
         const id = ++popupId.current;
         const pos = at ?? (r ? r.kidFrac(sim) : { x: 0.5, y: 0.8 });
-        setPopups((p) => [...p.slice(-4), { id, ...pos, text, kind }]);
-        later(() => setPopups((p) => p.filter((q) => q.id !== id)), kind === 'success' || kind === 'mission' ? 1300 : 900);
+        setPopups((p) => [...p.slice(-4), { id, ...pos, text, kind, sub }]);
+        later(() => setPopups((p) => p.filter((q) => q.id !== id)), kind === 'success' || kind === 'mission' || kind === 'hot' ? 1300 : 1000);
       };
       const kidAbove = (dy: number) => {
         const k = r ? r.kidFrac(sim) : { x: 0.5, y: 0.8 };
@@ -363,17 +356,13 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           r?.burst(t.noise === 'crunch' ? 'crunch' : 'grab', sim.slots[sim.kid.slot]?.x ?? sim.kid.x);
           break;
         }
-        case 'combo': {
-          const n = sim.combo.n;
-          jeonAudio.play('combo');
-          r?.burst('combo', sim.kid.x);
-          pop(n >= 4 ? '점수 ×2!' : `${n}콤보!`, 'combo', kidAbove(0.06));
-          break;
-        }
         case 'swallow':
           jeonAudio.play('swallow');
           r?.burst('swallow', sim.kid.x);
-          if (gainRef.current > 0) pop(`+${gainRef.current}`, 'score');
+          {
+            const g = sim.lastGain;
+            pop(`${g.hot ? '갓 부친 전! ' : ''}+${g.base}`, g.hot ? 'hot' : 'score');
+          }
           break;
         case 'focus':
           jeonAudio.play('focus');
@@ -430,19 +419,9 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         case 'refillTimeDone': {
           jeonAudio.play('refill');
           const n = sim.lastRefill?.count ?? 0;
-          notify(n > 0 ? `뜨거운 전 +${n}개!` : '뜨거워! 호호 불기', 2, 2000);
+          notify(n > 0 ? `갓 부친 전 +${n}개!` : '갓 부친 전 등장!', 2, 2000);
           break;
         }
-        case 'hotBite':
-          pop('앗 뜨거!', 'hot', kidAbove(0.04));
-          break;
-        case 'blow':
-          jeonAudio.play('blow');
-          r?.burst('blow', sim.kid.x);
-          break;
-        case 'cooled':
-          pop('다 식었다!', 'success', kidAbove(0.04));
-          break;
         case 'oppaWarn':
           notify(sim.oppa.dir > 0 ? `◀ ${OPPA.WARN_LINE}` : `${OPPA.WARN_LINE} ▶`, 3, OPPA.WARN * 1000, 'warn');
           break;
@@ -461,7 +440,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           break;
         case 'missionDone':
           jeonAudio.play('mission');
-          if (sim.mission) pop(`미션 완료! +${sim.mission.def.bonus}`, 'mission', kidAbove(0.1));
+          if (sim.lastMission) pop(`미션 클리어! +${sim.lastMission.bonus}`, 'mission', kidAbove(0.12));
           break;
         case 'doorbell':
           jeonAudio.play('doorbell');
@@ -481,7 +460,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           releaseAllInput();
           jeonAudio.setPlaying(false);
           jeonAudio.play(sim.cleared ? 'end' : 'gameover');
-          const m = sim.mission;
           const result = applyGame(repo.load(), {
             score: sim.score,
             eaten: sim.eaten,
@@ -489,8 +467,9 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
             cleared: sim.cleared,
             master: sim.cleared && sim.score >= GOAL.MASTER_SCORE,
             lastCause: sim.lastCause,
-            maxCombo: sim.combo.best,
-            mission: m ? { def: m.def, progress: missionProgress(sim), done: m.done } : null,
+            hotEaten: sim.hotEaten,
+            missionsCleared: sim.missions.cleared,
+            missionBonus: sim.missions.bonus,
           });
           repo.save(result.stats);
           setStats(result.stats);
@@ -517,7 +496,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const handleEventRef = useRef(handleEvent);
   handleEventRef.current = handleEvent;
   /** 이번 프레임에 전을 삼켜 오른 점수 (미션 보너스 제외) */
-  const gainRef = useRef(0);
 
   // ───────── 게임 루프 ─────────
   useEffect(() => {
@@ -532,13 +510,9 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
       const input = {
         eat: isHeld('eat'),
         dir: (isHeld('right') ? 1 : 0) - (isHeld('left') ? 1 : 0),
-        blow: blowRef.current,
       };
-      blowRef.current = 0;
       const prevPhase = sim.phase;
-      const before = sim.score;
       const events = stepSim(sim, dt, input);
-      gainRef.current = sim.score - before - (events.includes('missionDone') && sim.mission ? sim.mission.def.bonus : 0);
       events.forEach((ev) => handleEventRef.current(ev, sim));
       const r = rendererRef.current;
       r?.draw(sim);
@@ -570,8 +544,8 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           kidX: kid.x,
           kidY: kid.y,
           eaten: sim.eaten,
-          mission: sim.mission ? { def: sim.mission.def, done: sim.mission.done, progress: missionProgress(sim) } : null,
-          hot: sim.kid.eat === 'chew' && sim.kid.hotLeft > 0,
+          missions: sim.missions.queue,
+          missionProgress: missionProgress(sim),
           fever: isFever(sim),
         });
       }
@@ -622,14 +596,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
     onPointerCancel: onHoldEnd(key),
     onLostPointerCapture: onHoldEnd(key),
   });
-  /** 호호 불기: 눌리는 순간 한 번 */
-  const blowProps = {
-    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      if (simRef.current.paused) return;
-      blowRef.current += 1;
-    },
-  };
+
 
   useEffect(() => {
     const keyOf = (k: string): HoldKey | null =>
@@ -648,11 +615,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
       }
       const ph = simRef.current.phase;
       if (ph !== 'play' && ph !== 'countdown') return;
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
-        e.preventDefault();
-        if (!simRef.current.paused) blowRef.current += 1;
-        return;
-      }
       const key = keyOf(e.key);
       if (!key) return;
       e.preventDefault();
@@ -743,7 +705,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
             <span className={`jeon-chip-goal${goalDone ? ' is-done' : ''}${goalCheck ? ' is-check' : ''}`} aria-label={goalDone ? '목표 달성' : `목표 ${hud.eaten}/${GOAL.MIN_EAT}`}>
               {goalCheck ? '✓' : goalDone ? '목표 달성!' : `목표 ${hud.eaten}/${GOAL.MIN_EAT}`}
             </span>
-            {hud.mission && <MissionChip m={hud.mission} />}
+            <MissionRow list={hud.missions} progress={hud.missionProgress} />
           </div>
         </div>
       )}
@@ -800,8 +762,10 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         {popups.map((p) => (
           <div key={p.id} className={`jeon-plus jeon-plus--${p.kind}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}>
             {p.text}
+            {p.sub && <small className="jeon-plus__sub">{p.sub}</small>}
           </div>
         ))}
+
 
         {phase === 'countdown' && (
           <div className="center-pop">
@@ -857,13 +821,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
       </div>
 
       <footer className={`kite-controls jeon-controls${controlsLive ? '' : ' is-idle'}`}>
-        <div className="jeon-actions">
-          {controlsLive && hud.hot && (
-            <button type="button" className="v-btn jeon-act jeon-act--blow" aria-label="호호 불기 (여러 번 누르기)" {...blowProps}>
-              호호 불기
-            </button>
-          )}
-        </div>
         <button type="button" className={`v-btn jeon-move${held.left ? ' is-held' : ''}`} aria-label="왼쪽으로 이동 (누르고 있기)" disabled={!controlsLive || stunned} {...holdProps('left')}>
           ◀
         </button>
@@ -938,7 +895,7 @@ function NoticeText({ text }: { text: string }) {
 }
 
 function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: JeonOutcome; rank: RankInfo | 'loading' | null; onRetry: () => void; onHome: () => void; onVillage: () => void }) {
-  const { score, eaten, byType, cleared, isNewBest, stats, title, next, lastCause, maxCombo, mission, master } = outcome;
+  const { score, eaten, hotEaten, missionsCleared, missionBonus, cleared, isNewBest, stats, title, next, lastCause, master } = outcome;
   return (
     <div className="overlay">
       {isNewBest && cleared && (
@@ -967,6 +924,7 @@ function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: Je
           <b>{score}</b>
           <span>점</span>
         </p>
+        <p className="jeon-best">최고 {stats.best}점</p>
         {/* 3. 칭호 */}
         <div className="title-badge">
           <b>{title.name}</b>
@@ -993,32 +951,21 @@ function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: Je
         {/* 5. 엄마 엔딩 대사 또는 실패 이유 */}
         {master && <p className="jeon-master">엄마: “{MOM_LINES.MASTER_LINE}”</p>}
         {!cleared && <p className="jeon-cause">{causeText(lastCause, eaten)}</p>}
-        {/* 6. 먹은 전 · 최고 · 콤보 */}
-        <div className="jeon-mini">
+        {/* 6. 먹은 전 · 갓 부친 전 · 최대 콤보 · 콤보 보너스 */}
+        <div className="jeon-mini jeon-mini--4">
           <span>
             먹은 전 <b>{eaten}개</b>
           </span>
-          <span>
-            최고 <b>{stats.best}점</b>
+          <span className="is-hot">
+            갓 부친 전 <b>{hotEaten}개</b>
           </span>
-          <span>{maxCombo > 1 ? <>최고 <b>{maxCombo}콤보</b></> : '-'}</span>
+          <span className="is-mission">
+            깬 미션 <b>{missionsCleared}개</b>
+          </span>
+          <span className="is-mission">
+            미션 보너스 <b>+{missionBonus}점</b>
+          </span>
         </div>
-        {/* 7. 보너스 미션 */}
-        {mission && (
-          <p className={`jeon-mission-line${mission.done ? ' is-done' : ''}`}>
-            {mission.def.kind === 'type' && <img className="jeon-ico" src={jeonIconUrl(mission.def.type ?? 0)} alt={mission.def.label} />}
-            {mission.done ? `미션 완료! +${mission.def.bonus}` : `미션 ${Math.min(mission.progress, mission.def.target)}/${mission.def.target}`}
-          </p>
-        )}
-        {/* 8. 종류별 먹은 전 */}
-        <ul className="jeon-bytype" aria-label="종류별 먹은 전">
-          {JEON_TYPES.map((t, i) => (
-            <li key={t.id} title={t.name}>
-              <img className="jeon-ico" src={jeonIconUrl(i)} alt={t.name} />
-              <b>{byType[i]}</b>
-            </li>
-          ))}
-        </ul>
         {/* 9. 다음 칭호 */}
         <p className="next-title">
           {next ? (

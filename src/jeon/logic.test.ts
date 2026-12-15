@@ -2,31 +2,35 @@ import { describe, expect, it } from 'vitest';
 import {
   APPROACH,
   BASKET,
-  COMBO,
   COUNTDOWN_DURATION,
   FEVER,
   FOCUS,
   FRESH,
   GAME,
   GOAL,
-  HOHO,
   JEON_TYPES,
   KID,
-  MISSIONS,
+  MISSION,
+  missionBonus,
+  MOM,
   MOM_LINES,
   OPPA,
   QUICK,
   REFILL_TIME,
   SUSPECT,
   SUSPICION,
-  comboMult,
+  SCORE,
+  SIGHT,
   suspicionOf,
   tickInterval,
 } from './constants';
 import {
   createSim,
   formatClock,
+  inSight,
   isLooking,
+  refillOne,
+  sightCenterX,
   isEating,
   missionProgress,
   remainingOf,
@@ -73,6 +77,13 @@ function standAt(sim: Sim, type: number) {
 function grabOne(sim: Sim) {
   return run(sim, KID.REACH_TIME + 2 * DT, () => hold);
 }
+/** 하나를 먹고 다 삼키자마자 멈춤 (콤보 이어 먹기용) */
+function eatQuick(sim: Sim, type: number) {
+  standAt(sim, type);
+  const ev = grabOne(sim);
+  for (let i = 0; i < 400 && sim.kid.eat !== 'idle'; i++) ev.push(...stepSim(sim, DT, idle, () => 0.5));
+  return ev;
+}
 /** 하나를 끝까지 먹기 */
 function eatOne(sim: Sim, type: number) {
   standAt(sim, type);
@@ -114,10 +125,15 @@ describe('성공 조건', () => {
 });
 
 describe('의심도', () => {
-  it('전 하나의 의심도는 점수·씹는 시간에 비례하고 쉬면 초당 7씩 내려간다', () => {
-    const v = JEON_TYPES.map(suspicionOf);
-    expect(v.every((n) => n > 0 && n <= 15)).toBe(true);
-    expect(v[0]).toBeLessThan(v[5]);
+  it('전 하나의 의심도는 종류와 관계없이 같고, 쉬면 초당 7씩 내려간다', () => {
+    expect(suspicionOf()).toBe(SUSPICION.PER_JEON);
+    expect(new Set(JEON_TYPES.map((t) => t.eat)).size).toBe(1);
+    const a = toPlay();
+    eatOne(a, 0);
+    const b = toPlay();
+    b.slots.filter((x) => x.type === 5).forEach((x) => (x.fresh = true));
+    eatOne(b, 5);
+    expect(a.suspicion).toBe(b.suspicion);
     const sim = toPlay();
     sim.suspicion = 50;
     run(sim, SUSPICION.DECAY_DELAY + 1 + DT);
@@ -159,7 +175,25 @@ describe('의심도', () => {
     expect(sim.lastCause).toEqual({ kind: 'caught' });
   });
 
-  it('의심 감시 전에 입에 넣은 전은 봐준다', () => {
+  it('빨간 시야 동안 옆으로 돌아 씹고 있어도 들킨다', () => {
+    const sim = toPlay();
+    sim.mom.state = 'suspectWatch';
+    sim.mom.t = 0;
+    sim.mom.duration = SUSPECT.WATCH;
+    sim.mom.watchFrom = sim.elapsed;
+    standAt(sim, 3);
+    sim.kid.eat = 'chew';
+    sim.kid.mouthType = 3;
+    sim.kid.chew = 0;
+    sim.kid.grabAt = sim.elapsed - 2;
+    run(sim, 0.2, (x) => {
+      x.mom.gaze = (x.kid.x - MOM.BASE_X) / SIGHT.GAZE_PX;
+      return idle;
+    });
+    expect(sim.gameOver).toBe(true);
+  });
+
+  it('의심 감시가 시작되기 전(돌아보는 1초)에 다 삼키면 괜찮다', () => {
     const sim = toPlay();
     sim.suspicion = 95;
     standAt(sim, 3);
@@ -321,7 +355,6 @@ describe('오빠', () => {
   it('오빠는 고자질만 한다 (전 나눠주기 없음)', () => {
     const sim = toPlay();
     expect('bribed' in sim.oppa).toBe(false);
-    expect(MISSIONS.some((m) => (m.kind as string) === 'share')).toBe(false);
   });
 });
 
@@ -350,58 +383,107 @@ describe('음식 소진 · 리필', () => {
   });
 });
 
-describe('콤보', () => {
-  it('다 먹고 4초 안에 다음 전을 집으면 이어지고 배율이 오른다 (최대 2배)', () => {
-    expect([1, 2, 3, 4, 9].map(comboMult)).toEqual([1, 1.2, 1.5, 2, 2]);
+describe('점수 · 콤보', () => {
+  it('일반 전 10점, 갓 부친 전 20점 (전 종류 무관)', () => {
+    for (let t = 0; t < JEON_TYPES.length; t++) {
+      const sim = toPlay();
+      eatOne(sim, t);
+      expect(sim.score).toBe(SCORE.NORMAL);
+    }
     const sim = toPlay();
-    eatOne(sim, 0);
-    eatOne(sim, 0);
-    expect(sim.combo.n).toBe(2);
-    const before = sim.score;
-    eatOne(sim, 1);
-    expect(sim.combo.n).toBe(3);
-    expect(sim.score - before).toBe(Math.round(JEON_TYPES[1].score * 1.5));
-    run(sim, COMBO.WINDOW + 0.5);
-    eatOne(sim, 1);
-    expect(sim.combo.n).toBe(1);
-    expect(sim.combo.best).toBe(3);
+    sim.slots.filter((x) => x.type === 3).forEach((x) => (x.fresh = true));
+    eatOne(sim, 3);
+    expect(sim.score).toBe(SCORE.HOT);
+    expect(sim.hotEaten).toBe(1);
+    expect(sim.lastGain).toEqual({ base: SCORE.HOT, bonus: 0, hot: true, combo: 1 });
+  });
+
+  it('이어 먹어도(연속) 점수는 그대로 — 추가 점수는 미션으로만', () => {
+    const sim = toPlay();
+    sim.missions.queue = [];
+    const gains: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const before = sim.score;
+      eatQuick(sim, i % 6);
+      gains.push(sim.score - before);
+    }
+    expect(gains).toEqual([10, 10, 10, 10, 10, 10]);
+    expect(sim.combo.best).toBe(6);
   });
 });
 
-describe('뜨거운 전 · 호호 불기', () => {
-  it('뜨거운 전은 더 오래 씹고, 호호 불면 빨리 식지만 의심도가 조금 오른다', () => {
-    const sim = toPlay();
-    sim.slots.filter((s) => s.type === 3).forEach((s) => (s.fresh = true));
-    standAt(sim, 3);
-    const ev = grabOne(sim);
-    expect(ev).toContain('hotBite');
-    expect(sim.kid.hotLeft).toBeCloseTo(JEON_TYPES[3].eat * (FRESH.CHEW_MULT - 1), 3);
-    const s0 = sim.suspicion;
-    const ev2 = run(sim, DT, () => ({ eat: false, dir: 0, blow: 3 }));
-    expect(ev2).toContain('blow');
-    expect(sim.kid.hotLeft).toBeCloseTo(Math.max(0, JEON_TYPES[3].eat * (FRESH.CHEW_MULT - 1) - HOHO.CUT * 3), 3);
-    expect(sim.suspicion).toBe(s0 + HOHO.SUSPICION * 3);
+describe('갓 부친 뜨거운 전', () => {
+  it('30초 전 리필은 일반 전, 그 뒤 리필은 뜨거운 전', () => {
+    const early = toPlay();
+    early.elapsed = 10;
+    refillOne(early, () => 0.5, [], 1);
+    expect(early.slots.some((x) => x.fresh)).toBe(false);
+    const late = toPlay();
+    late.elapsed = FRESH.FROM + 1;
+    refillOne(late, () => 0.5, [], 1);
+    expect(late.slots.filter((x) => x.fresh).length).toBeGreaterThan(0);
   });
 
-  it('호호 안 불어도 먹을 수 있다', () => {
+  it(`리필 뒤 ${FRESH.COOL_TIME}초 지나면 일반 전이 된다`, () => {
     const sim = toPlay();
-    sim.slots.filter((s) => s.type === 0).forEach((s) => (s.fresh = true));
-    eatOne(sim, 0);
-    expect(sim.eaten).toBe(1);
-    expect(sim.hotEaten).toBe(1);
-    expect(sim.score).toBe(Math.round(JEON_TYPES[0].score * FRESH.SCORE_MULT));
-  });
-
-  it('리필된 뜨거운 전은 COOL_TIME 뒤 식는다', () => {
-    const sim = toPlay();
-    sim.slots.filter((s) => s.type === 2).slice(0, 3).forEach((s) => {
-      s.fresh = true;
-      s.heat = FRESH.COOL_TIME;
+    sim.slots.filter((x) => x.type === 2).slice(0, 3).forEach((x) => {
+      x.fresh = true;
+      x.heat = FRESH.COOL_TIME;
     });
     run(sim, FRESH.COOL_TIME - 0.5);
-    expect(sim.slots.filter((s) => s.fresh)).toHaveLength(3);
+    expect(sim.slots.filter((x) => x.fresh)).toHaveLength(3);
     run(sim, 1);
-    expect(sim.slots.filter((s) => s.fresh)).toHaveLength(0);
+    expect(sim.slots.filter((x) => x.fresh)).toHaveLength(0);
+  });
+});
+
+describe('엄마 시야', () => {
+  it("'?'가 뜬 쪽부터 훑고 그쪽을 지켜본다: 반대쪽 끝에서 먹으면 안 들킨다", () => {
+    for (const side of [-1, 1]) {
+      const sim = toPlay();
+      sim.mom.side = side;
+      sim.mom.state = 'focusSuspect';
+      sim.mom.t = 0;
+      sim.mom.duration = 0.65;
+      sim.kid.x = side > 0 ? KID.MIN_X : KID.MAX_X;
+      let minSide = 9;
+      const ev = run(sim, 3, (x) => {
+        if (x.mom.state === 'focusSweep' || x.mom.state === 'focusStare') minSide = Math.min(minSide, x.mom.gaze * side);
+        return hold;
+      });
+      expect(ev).not.toContain('caught');
+      expect(minSide).toBeGreaterThan(-0.25);
+    }
+  });
+
+  it('보는 중이어도 시야(시선 중심 ± HALF_PX) 밖이면 먹어도 안 들킨다', () => {
+    const sim = toPlay();
+    sim.kid.x = KID.MAX_X;
+    sim.mom.state = 'focusStare';
+    sim.mom.t = 0;
+    sim.mom.duration = 1;
+    sim.mom.gaze = -1;
+    expect(inSight(sim)).toBe(false);
+    // 시선을 왼쪽 끝에 고정한 채 먹기
+    const ev = run(sim, 0.4, (s) => {
+      s.mom.gaze = -1;
+      return hold;
+    });
+    expect(ev).not.toContain('caught');
+  });
+
+  it('시야 안이면 들킨다', () => {
+    const sim = toPlay();
+    sim.mom.state = 'focusStare';
+    sim.mom.t = 0;
+    sim.mom.duration = 1;
+    sim.kid.x = MOM.BASE_X + 4;
+    const ev = run(sim, 0.4, (s) => {
+      s.mom.gaze = 0;
+      return hold;
+    });
+    expect(Math.abs(sim.kid.x - sightCenterX(sim))).toBeLessThanOrEqual(SIGHT.HALF_PX);
+    expect(ev).toContain('caught');
   });
 });
 
@@ -444,27 +526,57 @@ describe('피버 타임', () => {
   });
 });
 
-describe('보너스 미션', () => {
-  it('모든 미션이 실제로 달성 가능하다 (전 개수·이벤트 기준)', () => {
-    for (const m of MISSIONS) {
-      if (m.kind === 'type') expect(m.target).toBeLessThan(BASKET.MAX_PER_TYPE);
-      if (m.kind === 'distinct') expect(m.target).toBeLessThanOrEqual(JEON_TYPES.length);
-      expect(m.bonus).toBeGreaterThan(0);
-    }
+describe('미션 (차례대로 끝없이)', () => {
+  it('시작하면 미션 3개가 줄지어 있고, 전 그림 × 2~3개, 보너스는 +30부터 10씩 최대 +80', () => {
+    const sim = toPlay();
+    const q = sim.missions.queue;
+    expect(q).toHaveLength(MISSION.SHOW);
+    expect(q.map((m) => m.no)).toEqual([1, 2, 3]);
+    expect(q.every((m) => m.target >= MISSION.MIN_TARGET && m.target <= MISSION.MAX_TARGET && m.type >= 0 && m.type < JEON_TYPES.length)).toBe(true);
+    for (let i = 1; i < q.length; i++) expect(q[i].type).not.toBe(q[i - 1].type);
+    expect([1, 2, 3, 6, 7, 20].map(missionBonus)).toEqual([30, 40, 50, 80, 80, 80]);
   });
 
-  it('달성하면 보너스 점수 (한 번만)', () => {
+  it('맨 앞 미션만 센다: 다른 전은 진행도 그대로', () => {
     const sim = toPlay();
-    sim.mission = { def: MISSIONS.find((m) => m.id === 'distinct4')!, done: false };
-    for (const t of [0, 1, 2]) eatOne(sim, t);
-    expect(missionProgress(sim)).toBe(3);
-    const before = sim.score;
-    const ev = eatOne(sim, 5);
-    expect(ev).toContain('missionDone');
-    expect(sim.mission.done).toBe(true);
-    expect(sim.score - before).toBeGreaterThanOrEqual(sim.mission.def.bonus);
-    const ev2 = eatOne(sim, 4);
-    expect(ev2).not.toContain('missionDone');
+    const cur = sim.missions.queue[0];
+    eatOne(sim, (cur.type + 1) % JEON_TYPES.length);
+    expect(missionProgress(sim)).toBe(0);
+    eatOne(sim, cur.type);
+    expect(missionProgress(sim)).toBe(1);
+  });
+
+  it('깨면 보너스 + 다음 미션이 앞으로, 끝에 새 미션 — 계속 이어진다', () => {
+    const sim = toPlay();
+    let total = 0;
+    for (let round = 0; round < 7; round++) {
+      const cur = sim.missions.queue[0];
+      const before = sim.score;
+      let ev: SimEvent[] = [];
+      for (let i = 0; i < cur.target; i++) ev = eatOne(sim, cur.type);
+      expect(ev).toContain('missionDone');
+      expect(sim.score - before).toBe(cur.target * SCORE.NORMAL + cur.bonus);
+      total += cur.bonus;
+      expect(sim.missions.queue).toHaveLength(MISSION.SHOW);
+      expect(sim.missions.queue[0].no).toBe(cur.no + 1);
+      // 리필해서 전이 떨어지지 않게 (일반 전으로)
+      sim.slots.forEach((x) => {
+        x.has = true;
+        x.fresh = false;
+      });
+      sim.refillTime.phase = 'done';
+    }
+    expect(sim.missions.cleared).toBe(7);
+    expect(sim.missions.bonus).toBe(total);
+    expect(total).toBe(30 + 40 + 50 + 60 + 70 + 80 + 80);
+  });
+
+  it('지금 미션의 전이 소쿠리에 모자라면 남은 게 많은 전으로 바뀐다', () => {
+    const sim = toPlay();
+    const was = sim.missions.queue[0].type;
+    sim.slots.filter((x) => x.type === was).forEach((x) => (x.has = false));
+    eatOne(sim, (was + 1) % JEON_TYPES.length);
+    expect(sim.missions.queue[0].type).not.toBe(was);
   });
 });
 
@@ -477,7 +589,8 @@ describe('종료 · 기타', () => {
     expect(sim.eaten).toBe(0);
     expect(sim.suspicion).toBe(0);
     expect(sim.combo.n).toBe(0);
-    expect(sim.mission).not.toBeNull();
+    expect(sim.missions.queue).toHaveLength(MISSION.SHOW);
+    expect(sim.missions.cleared).toBe(0);
     expect(sim.fever.phase).toBe('wait');
   });
 
@@ -497,7 +610,7 @@ describe('종료 · 기타', () => {
     expect(formatClock(60)).toBe('00:60');
     expect(formatClock(0.2)).toBe('00:01');
     expect(titleFor(0).name).toBe('아기 생쥐');
-    const out = applyGame(createStats(), { score: 500, eaten: 9, byType: [1, 1, 1, 2, 2, 2], cleared: true, master: false, lastCause: null, maxCombo: 4, mission: null });
+    const out = applyGame(createStats(), { score: 500, eaten: 9, byType: [1, 1, 1, 2, 2, 2], cleared: true, master: false, lastCause: null, hotEaten: 2, missionsCleared: 1, missionBonus: 30 });
     expect(out.isNewBest).toBe(true);
     expect(out.stats.best).toBe(500);
     expect(out.stats.totalEaten).toBe(9);

@@ -798,3 +798,151 @@
   font-size: 11px;
   color: var(--indigo-soft);
 }
+
+/* ───── 콤보 칸 (왼쪽 위: 지붕 쪽이라 전·엄마 시야·캐릭터를 가리지 않음) ───── */
+.jeon-combo {
+  position: absolute;
+  left: 8px;
+  top: 46px;
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 5px 9px 6px;
+  border: 2px solid #b4566a;
+  border-radius: 12px;
+  background: rgba(255, 246, 228, 0.94);
+  box-shadow: 0 3px 0 #b4566a;
+  pointer-events: none;
+  animation: pop 0.2s ease-out;
+  z-index: 2;
+}
+.jeon-combo b {
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1;
+  color: #b4566a;
+}
+.jeon-combo span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--brown);
+}
+.jeon-combo i {
+  display: block;
+  width: 72px;
+  height: 5px;
+  border-radius: 999px;
+  background: #f0dcc4;
+  overflow: hidden;
+}
+.jeon-combo em {
+  display: block;
+  height: 100%;
+  background: #e0607a;
+  transition: width 60ms linear;
+}
+.jeon-combo.lv3 b { font-size: 18px; }
+.jeon-combo.lv4 b { font-size: 20px; color: #d0503a; }
+.jeon-combo.lv5 {
+  border-color: #d99a1c;
+  box-shadow: 0 3px 0 #d99a1c, 0 0 12px rgba(255, 210, 80, 0.8);
+}
+.jeon-combo.lv5 b {
+  font-size: 22px;
+  color: #d0503a;
+  text-shadow: 0 0 6px #ffe38a;
+  animation: blink 0.5s steps(2) infinite;
+}
+
+/* 점수 팝업 아래 작은 콤보 보너스 줄 */
+.jeon-plus__sub {
+  display: block;
+  font-size: 11px;
+  color: #ffd2e0;
+  text-align: center;
+}
+.jeon-plus--hot {
+  color: #ffe38a !important;
+  font-size: 16px !important;
+  text-shadow: 0 2px 0 #9a5a10, 1px 0 0 #9a5a10, -1px 0 0 #9a5a10, 0 -1px 0 #9a5a10 !important;
+}
+
+/* 결과: 기록 네 칸 */
+.jeon-mini--4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.jeon-mini--4 .is-hot {
+  border-color: #f2cf6e;
+  background: #fff8dc;
+}
+.jeon-best {
+  margin: -6px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--brown-soft);
+}
+
+/* ───── 미션 줄 (의심도 아래, 차례대로) ───── */
+.jeon-subhud {
+  align-items: center;
+}
+.jeon-missions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.jeon-mq {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  padding: 1px 6px;
+  border: 2px solid #d8cfee;
+  border-radius: 999px;
+  background: #f6f3ff;
+  color: var(--indigo-soft);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0.75;
+  animation: pop 0.3s ease-out;
+}
+.jeon-mq .jeon-ico {
+  width: 20px;
+  height: 17px;
+}
+.jeon-mq.is-now {
+  border-color: #8f7fd6;
+  background: #fff;
+  color: var(--indigo);
+  font-size: 13px;
+  opacity: 1;
+  box-shadow: 0 2px 0 #b9aee0;
+}
+.jeon-mq.is-now .jeon-ico {
+  width: 26px;
+  height: 22px;
+}
+.jeon-mq.is-now em {
+  margin-left: 3px;
+  font-style: normal;
+  font-size: 11px;
+  color: #b4566a;
+}
+.jeon-mq + .jeon-mq::before {
+  content: '›';
+  margin: 0 3px 0 -4px;
+  color: #b9aee0;
+}
+.jeon-mini .is-mission {
+  border-color: #c9bfe6;
+  background: #f6f3ff;
+}
+.howto-missions {
+  justify-content: center;
+}
+.howto-clear {
+  color: #b4566a;
+}

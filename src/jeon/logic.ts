@@ -25,11 +25,9 @@ import {
   GAME,
   GLANCE,
   GOAL,
-  HOHO,
   JEON_TYPES,
   KID,
   MAX_FRAME_DT,
-  MISSIONS,
   MOM,
   MOM_ACT,
   MOM_LINES,
@@ -40,10 +38,13 @@ import {
   REFILL_TIME,
   SUSPECT,
   SUSPICION,
+  SCORE,
+  SIGHT,
   WORLD,
-  comboMult,
   suspicionOf,
   tickInterval,
+  MISSION,
+  missionBonus,
   type MissionDef,
 } from './constants';
 
@@ -89,7 +90,6 @@ export interface FrameInput {
   /** -1 왼쪽, 0 정지, +1 오른쪽 */
   dir: number;
   /** 이번 프레임에 호호 분 횟수 */
-  blow?: number;
   /** 이번 프레임에 '전 나눠주기'를 눌렀는가 */
 }
 
@@ -116,8 +116,6 @@ export type SimEvent =
   | 'refillTime'
   | 'refillTimeDone'
   | 'hotBite'
-  | 'blow'
-  | 'cooled'
   | 'oppaWarn'
   | 'oppaEnter'
   | 'step'
@@ -176,7 +174,6 @@ export interface Sim {
     mouthType: number;
     mouthFresh: boolean;
     /** 뜨거운 전: 보통보다 더 씹어야 하는 남은 시간 (호호 불면 줄어듦) */
-    hotLeft: number;
     /** 이 전을 입에 넣은 시각 (경과 초) — 의심 감시 전에 문 전은 봐준다 */
     grabAt: number;
     stun: number;
@@ -196,6 +193,8 @@ export interface Sim {
     fake: boolean;
     /** 주변 살피기 방향 (-1 / 1) */
     glanceDir: number;
+    /** 집중 감시가 먼저 훑는 쪽 (-1 왼쪽 · 1 오른쪽): '?'가 뜨는 쪽 */
+    side: number;
     /** 리필할 종류 */
     refillType: number;
     /** 의심 감시가 시작된 시각 */
@@ -230,9 +229,14 @@ export interface Sim {
   };
   /** 콤보: 현재 연속 수, 마지막으로 다 먹은 뒤 경과, 최고 */
   combo: { n: number; since: number; best: number };
-  mission: { def: MissionDef; done: boolean } | null;
+  /** 미션 줄: queue[0]이 지금 미션, progress는 그 미션 진행도 */
+  missions: { queue: MissionDef[]; progress: number; cleared: number; bonus: number; next: number };
+  /** 방금 깬 미션 (화면 팝업용) */
+  lastMission: MissionDef | null;
   /** 뜨거운 전 먹은 수 · 걸리지 않고 연속으로 먹은 수 (미션용) */
   hotEaten: number;
+  /** 방금 삼킨 전으로 받은 점수 (기본 + 콤보) — 화면 팝업용 */
+  lastGain: { base: number; bonus: number; hot: boolean; combo: number };
   cleanRun: number;
   cleanBest: number;
   fever: { phase: 'wait' | 'alert' | 'leave' | 'on'; t: number };
@@ -285,7 +289,7 @@ export function createSim(): Sim {
     suspicion: 0,
     gaugeHidden: false,
     lastCause: null,
-    kid: { x: KID.START_X, moving: false, headDown: false, eat: 'idle', reach: 0, slot: -1, chew: 0, mouthType: -1, mouthFresh: false, hotLeft: 0, grabAt: 0, stun: 0, smug: null, smugT: 0 },
+    kid: { x: KID.START_X, moving: false, headDown: false, eat: 'idle', reach: 0, slot: -1, chew: 0, mouthType: -1, mouthFresh: false, grabAt: 0, stun: 0, smug: null, smugT: 0 },
     slots: createSlots(),
     mom: {
       state: 'cook',
@@ -295,6 +299,7 @@ export function createSim(): Sim {
       caughtThis: false,
       fake: false,
       glanceDir: 1,
+      side: 1,
       refillType: -1,
       watchFrom: 0,
       lean: 0,
@@ -308,8 +313,10 @@ export function createSim(): Sim {
     },
     oppa: { phase: 'wait', at: -1, x: -20, dir: 1, t: 0, stepT: 0, speed: 36, pauseX: NaN, spotted: false, tattled: false, line: '' },
     combo: { n: 0, since: 99, best: 0 },
-    mission: null,
+    missions: { queue: [], progress: 0, cleared: 0, bonus: 0, next: 1 },
+    lastMission: null,
     hotEaten: 0,
+    lastGain: { base: 0, bonus: 0, hot: false, combo: 0 },
     cleanRun: 0,
     cleanBest: 0,
     fever: { phase: 'wait', t: 0 },
@@ -325,7 +332,7 @@ export function createSim(): Sim {
 export function startGame(sim: Sim, rng: Rng = Math.random) {
   const clock = sim.clock;
   Object.assign(sim, createSim(), { phase: 'countdown', clock });
-  sim.mission = { def: MISSIONS[Math.min(MISSIONS.length - 1, Math.floor(rng() * MISSIONS.length))], done: false };
+  for (let i = 0; i < MISSION.SHOW; i++) pushMission(sim, rng);
 }
 
 
@@ -367,31 +374,56 @@ export function actGap(elapsed: number, rng: Rng): number {
 
 export const suspicionLevel = (v: number) => (v >= MOM_LINES.HIGH ? 2 : v >= MOM_LINES.MID ? 1 : 0);
 
-/** 미션 진행도 */
+/** 지금 미션 진행도 */
 export function missionProgress(sim: Sim): number {
-  const m = sim.mission;
-  if (!m) return 0;
-  const d = m.def;
-  switch (d.kind) {
-    case 'type':
-      return sim.byType[d.type ?? 0];
-    case 'distinct':
-      return sim.byType.filter((n) => n > 0).length;
-    case 'hot':
-      return sim.hotEaten;
-    case 'clean':
-      return sim.cleanBest;
+  return sim.missions.progress;
+}
+
+/** 미션 하나를 줄 끝에 붙인다: 바로 앞 미션과 다른 전, 2~3개 */
+function pushMission(sim: Sim, rng: Rng) {
+  const m = sim.missions;
+  const prev = m.queue.length ? m.queue[m.queue.length - 1].type : -1;
+  let type = Math.floor(rng() * JEON_TYPES.length) % JEON_TYPES.length;
+  if (type === prev) type = (type + 1 + Math.floor(rng() * (JEON_TYPES.length - 1))) % JEON_TYPES.length;
+  const target = MISSION.MIN_TARGET + Math.floor(rng() * (MISSION.MAX_TARGET - MISSION.MIN_TARGET + 1));
+  const no = m.next++;
+  m.queue.push({ type, target: Math.min(target, MISSION.MAX_TARGET), bonus: missionBonus(no), no });
+}
+
+/** 지금 미션의 전이 소쿠리에 모자라면 (리필 전이라도 막히지 않게) 남은 게 넉넉한 전으로 바꾼다 */
+function keepMissionDoable(sim: Sim) {
+  const cur = sim.missions.queue[0];
+  if (!cur) return;
+  const need = cur.target - sim.missions.progress;
+  if (remainingOf(sim, cur.type) >= need) return;
+  let best = cur.type;
+  for (let t = 0; t < JEON_TYPES.length; t++) if (remainingOf(sim, t) > remainingOf(sim, best)) best = t;
+  if (best !== cur.type) {
+    cur.type = best;
+    sim.missions.progress = 0;
   }
 }
 
-function checkMission(sim: Sim, events: SimEvent[]) {
-  const m = sim.mission;
-  if (!m || m.done) return;
-  if (missionProgress(sim) >= m.def.target) {
-    m.done = true;
-    sim.score += m.def.bonus;
+/** 전을 삼켰을 때: 지금 미션의 전이면 진행, 다 채우면 보너스 + 다음 미션 */
+function onSwallowMission(sim: Sim, type: number, events: SimEvent[], rng: Rng = Math.random) {
+  const m = sim.missions;
+  const cur = m.queue[0];
+  if (!cur || type !== cur.type) {
+    keepMissionDoable(sim);
+    return;
+  }
+  m.progress += 1;
+  if (m.progress >= cur.target) {
+    sim.score += cur.bonus;
+    m.bonus += cur.bonus;
+    m.cleared += 1;
+    sim.lastMission = cur;
+    m.queue.shift();
+    m.progress = 0;
+    pushMission(sim, rng);
     events.push('missionDone');
   }
+  keepMissionDoable(sim);
 }
 
 function say(sim: Sim, line: string, time: number = MOM_LINES.SHOW_TIME) {
@@ -435,10 +467,12 @@ export function refillOne(sim: Sim, rng: Rng, events: SimEvent[], type = -1) {
     [empty[i], empty[j]] = [empty[j], empty[i]];
   }
   const n = Math.min(want, empty.length);
+  // 후반(FRESH.FROM초 이후) 리필만 갓 부친 뜨거운 전
+  const hot = sim.elapsed >= FRESH.FROM;
   for (let i = 0; i < n; i++) {
     empty[i].has = true;
-    empty[i].fresh = true;
-    empty[i].heat = FRESH.COOL_TIME;
+    empty[i].fresh = hot;
+    empty[i].heat = hot ? FRESH.COOL_TIME : 0;
   }
   sim.lastRefill = { type: t, count: n, t: 0 };
   events.push('refill');
@@ -502,6 +536,8 @@ function startAct(sim: Sim, act: Act, rng: Rng, events: SimEvent[]) {
       break;
     case 'focus':
       m.fake = rng() < lerp(FOCUS.FAKE_EARLY, FOCUS.FAKE_LATE, progress(sim));
+      // 규칙: '?'가 뜬 쪽부터 훑고, 그쪽을 지켜본다 (반대쪽이 안전)
+      m.side = rng() < 0.5 ? -1 : 1;
       setMom(sim, 'focusStop', FOCUS.STOP);
       sim.beatT = AUDIO.HEARTBEAT_EVERY;
       events.push('focus');
@@ -669,18 +705,23 @@ function stepMomPose(sim: Sim, dt: number) {
       gaze = toKid * 0.6;
       lean = toKid * 4;
       break;
+    case 'focusSuspect':
+      gaze = m.side * 0.25;
+      break;
     case 'focusRise':
       rise = MOM_POSE.FOCUS_RISE;
-      gaze = -0.4 * Math.min(1, m.t / FOCUS.RISE);
+      gaze = m.side * 0.9 * Math.min(1, m.t / FOCUS.RISE);
       break;
     case 'focusSweep':
+      // '?' 쪽 끝 → 가운데를 조금 넘는 데까지 (반대쪽 끝은 안 본다)
       rise = MOM_POSE.FOCUS_RISE;
-      gaze = lerp(-1, 1, k);
+      gaze = lerp(m.side, -m.side * 0.2, k);
       lean = gaze * 4;
       break;
     case 'focusStare':
+      // '?' 쪽을 지켜본다
       rise = MOM_POSE.FOCUS_RISE;
-      gaze = toKid * 0.6;
+      gaze = m.side * 0.6;
       break;
     case 'approachLean':
     case 'approachLook':
@@ -731,22 +772,12 @@ function checkLook(sim: Sim, events: SimEvent[]) {
   const k = sim.kid;
   if (isFever(sim) || m.caughtThis) return;
   if (m.state === 'glance') {
-    // 고개가 아이 쪽을 향한 동안 먹고 있으면 '음?'
-    const toKid = clamp((k.x - MOM.BASE_X) / 52, -1, 1);
-    if (isEating(sim) && Math.abs(m.gaze - toKid) < GLANCE.SIGHT && Math.abs(m.gaze) > 0.25) {
-      m.caughtThis = true;
-      addSuspicion(sim, SUSPICION.GLANCE_SEEN);
-      say(sim, MOM_LINES.GLANCE_LINE, 1.0);
-      sim.cleanRun = 0;
-      events.push('glanceSeen');
-    }
-    return;
-  }
-  if (!isLooking(m.state) || !isEating(sim)) return;
+    // 두리번: 고개가 충분히 돌아가 시야가 보이는 동안, 그 안에서 먹으면 다른 '보기'와 똑같이 들킨다
+    if (!(isEating(sim) && Math.abs(m.gaze) > GLANCE.TURN_MIN && inSight(sim))) return;
+  } else if (!isLooking(m.state) || !isEating(sim) || !inSight(sim)) return;
+  // 보는 동작: 화면에 그린 시야(아이 줄에서 시선 중심 ± HALF_PX) 안에서 먹고 있을 때만 들킨다
   if (m.state === 'suspectWatch') {
-    // 의심 감시 전에 입에 넣은 전은 봐준다 (새로 집거나, 감시 중에 문 전만)
-    const fresh = k.headDown || k.eat === 'reach' || (isMouthFull(sim) && k.grabAt >= m.watchFrom);
-    if (!fresh) return;
+    // 빨간 시야(의심 감시): 집거나, 옆으로 돌아 오물오물 씹거나, 삼키는 중이면 모두 들킨다
     k.stun = KID.STUN;
     bust(sim, { kind: 'caught' }, SUSPECT.BUSTED_LINE, events);
     events.push('caught');
@@ -934,8 +965,6 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
           k.mouthType = s.type;
           k.mouthFresh = s.fresh;
           s.fresh = false;
-          const t = JEON_TYPES[s.type];
-          k.hotLeft = k.mouthFresh ? t.eat * (FRESH.CHEW_MULT - 1) : 0;
           k.grabAt = sim.elapsed;
           k.eat = 'chew';
           k.chew = 0;
@@ -946,7 +975,7 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
           if (sim.combo.n >= 2) events.push('combo');
           events.push('grab');
           if (k.mouthFresh) events.push('hotBite');
-          addSuspicion(sim, Math.round(suspicionOf(t) * (k.mouthFresh ? FRESH.SUSPICION_MULT : 1)));
+          addSuspicion(sim, suspicionOf());
         } else {
           k.reach = 0;
           k.slot = nearestSlot(sim, k.x);
@@ -954,16 +983,8 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
       }
       break;
     case 'chew': {
-      // 호호 불기: 뜨거움이 빨리 식는다 (소리로 의심도 조금)
-      const blow = input.blow ?? 0;
-      if (blow > 0 && k.hotLeft > 0) {
-        k.hotLeft = Math.max(0, k.hotLeft - HOHO.CUT * blow);
-        addSuspicion(sim, HOHO.SUSPICION * blow);
-        events.push('blow');
-        if (k.hotLeft === 0) events.push('cooled');
-      }
       k.chew += dt * speed;
-      if (k.chew >= JEON_TYPES[k.mouthType].eat + k.hotLeft) {
+      if (k.chew >= JEON_TYPES[k.mouthType].eat) {
         k.eat = 'swallow';
         k.chew = 0;
       }
@@ -979,20 +1000,35 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
         if (k.mouthFresh) sim.hotEaten += 1;
         sim.cleanRun += 1;
         sim.cleanBest = Math.max(sim.cleanBest, sim.cleanRun);
-        sim.score += Math.round(JEON_TYPES[k.mouthType].score * (k.mouthFresh ? FRESH.SCORE_MULT : 1) * comboMult(sim.combo.n));
+        addGain(sim, k.mouthFresh);
         sim.combo.since = 0;
+        const swallowed = k.mouthType;
         k.mouthType = -1;
         k.mouthFresh = false;
-        k.hotLeft = 0;
         events.push('swallow');
-        checkMission(sim, events);
+        onSwallowMission(sim, swallowed, events);
       }
       break;
   }
 }
 
 /** 의심 감시 시작 시각을 잡을 수 있게 */
-export const swallowScore = (sim: Sim, type: number, fresh: boolean) => Math.round(JEON_TYPES[type].score * (fresh ? FRESH.SCORE_MULT : 1) * comboMult(sim.combo.n));
+export const swallowScore = (_sim: Sim, fresh: boolean) => (fresh ? SCORE.HOT : SCORE.NORMAL);
+
+/** 전 하나 삼킴: 기본(일반 10 / 갓 부친 20) + 콤보 보너스 */
+function addGain(sim: Sim, hot: boolean) {
+  const base = hot ? SCORE.HOT : SCORE.NORMAL;
+  sim.score += base;
+  sim.lastGain = { base, bonus: 0, hot, combo: sim.combo.n };
+}
+
+/** 엄마 시야 안에 아이가 있는가 (화면의 시야 표시와 같은 계산) */
+export function sightCenterX(sim: Sim) {
+  return MOM.BASE_X + sim.mom.gaze * SIGHT.GAZE_PX;
+}
+export function inSight(sim: Sim) {
+  return Math.abs(sim.kid.x - sightCenterX(sim)) <= SIGHT.HALF_PX;
+}
 
 function stepCool(sim: Sim, dt: number) {
   for (const s of sim.slots) {
@@ -1145,10 +1181,10 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
           sim.eaten += 1;
           sim.byType[k.mouthType] += 1;
           if (k.mouthFresh) sim.hotEaten += 1;
-          sim.score += swallowScore(sim, k.mouthType, k.mouthFresh);
+          addGain(sim, k.mouthFresh);
           k.eat = 'idle';
+          onSwallowMission(sim, k.mouthType, events);
           k.mouthType = -1;
-          checkMission(sim, events);
         }
         if (!sim.gameOver && sim.eaten < GOAL.MIN_EAT) {
           sim.lastCause = { kind: 'tooFew' };

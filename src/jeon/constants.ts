@@ -24,7 +24,7 @@ export const GOAL = {
   /** 이만큼 먹고 살아남아야 성공 */
   MIN_EAT: 5,
   /** 이 점수 이상으로 성공하면 '몰래 먹기의 달인!' 특별 엔딩 */
-  MASTER_SCORE: 2200,
+  MASTER_SCORE: 1100,
 } as const;
 
 // ───────── 의심도 ─────────
@@ -35,9 +35,8 @@ export const SUSPICION = {
   DECAY_PER_SEC: 7,
   /** 입이 빈 뒤 이 시간이 지나야 감소가 시작된다 */
   DECAY_DELAY: 0.5,
-  /** 전 하나를 입에 넣을 때 오르는 양 = 점수×PER_SCORE + 씹는시간×PER_SEC (반올림) */
-  PER_SCORE: 0.15,
-  PER_SEC: 4,
+  /** 전 하나를 입에 넣을 때 오르는 양 (전 종류·뜨거운 전 관계없이 같음) */
+  PER_JEON: 8,
   /** 엄마가 볼 때(뒤돌아보기·집중 감시·다가가기) 먹다가 걸림 */
   FOCUS_CAUGHT: 45,
   /** 엄마가 주변을 살피다 먹는 걸 얼핏 봄 */
@@ -87,22 +86,30 @@ export type Noise = 'none' | 'small' | 'crunch';
 export interface JeonType {
   id: string;
   name: string;
+  /** 씹는 시간(초) — 모두 같다 */
   eat: number;
+  /** 씹는 소리 (재미용, 점수·의심도와 무관) */
   noise: Noise;
-  score: number;
 }
 
+/** 전 6종: 생김새만 다르고 점수·의심도·먹는 시간은 모두 같다 */
 export const JEON_TYPES: readonly JeonType[] = [
-  { id: 'hobak', name: '애호박전', eat: 0.5, noise: 'none', score: 10 },
-  { id: 'dongtae', name: '동태전', eat: 0.8, noise: 'none', score: 20 },
-  { id: 'donggeurang', name: '동그랑땡', eat: 1.0, noise: 'small', score: 30 },
-  { id: 'kkochi', name: '꼬치전', eat: 1.1, noise: 'small', score: 40 },
-  { id: 'pyogo', name: '표고전', eat: 0.8, noise: 'crunch', score: 40 },
-  { id: 'gamja', name: '감자전', eat: 0.6, noise: 'crunch', score: 50 },
+  { id: 'hobak', name: '애호박전', eat: 0.8, noise: 'none' },
+  { id: 'dongtae', name: '동태전', eat: 0.8, noise: 'none' },
+  { id: 'donggeurang', name: '동그랑땡', eat: 0.8, noise: 'small' },
+  { id: 'kkochi', name: '꼬치전', eat: 0.8, noise: 'small' },
+  { id: 'pyogo', name: '표고전', eat: 0.8, noise: 'crunch' },
+  { id: 'gamja', name: '감자전', eat: 0.8, noise: 'crunch' },
 ];
 
-/** 전 하나의 의심도 증가량 */
-export const suspicionOf = (t: JeonType) => Math.round(t.score * SUSPICION.PER_SCORE + t.eat * SUSPICION.PER_SEC);
+/** 점수: 전 종류가 아니라 갓 부친(뜨거운) 전인지로만 갈린다 */
+export const SCORE = {
+  NORMAL: 10,
+  HOT: 20,
+} as const;
+
+/** 전 하나의 의심도 증가량 (모두 같음) */
+export const suspicionOf = () => SUSPICION.PER_JEON;
 
 // ───────── 아이 · 먹기 ─────────
 
@@ -124,12 +131,10 @@ export const KID = {
 } as const;
 
 /** 연속 먹기 콤보: 다 먹은 뒤 WINDOW초 안에 다음 전을 집으면 이어진다 */
+/** 연속 먹기 기록(결과 화면의 최대 연속) — 점수는 주지 않는다. 다 먹고 이 시간(초) 안에 다음 전을 집으면 이어짐 */
 export const COMBO = {
-  WINDOW: 4,
-  /** 콤보 수 → 점수 배율 (마지막 값이 최대) */
-  MULT: [1, 1, 1.2, 1.5, 2],
+  WINDOW: 1.5,
 } as const;
-export const comboMult = (n: number) => COMBO.MULT[Math.min(n, COMBO.MULT.length - 1)];
 
 /** 소쿠리 */
 export const BASKET = {
@@ -159,19 +164,13 @@ export const REFILL = {
  * 뜨거워서 씹는 시간 ×CHEW_MULT (호호 불면 줄어듦). COOL_TIME초 뒤 식는다.
  */
 export const FRESH = {
-  SCORE_MULT: 1.5,
-  SUSPICION_MULT: 1.3,
-  CHEW_MULT: 1.8,
-  COOL_TIME: 10,
+  /** 이 시각(초) 이후의 리필은 갓 부친 뜨거운 전 */
+  FROM: 30,
+  /** 리필 뒤 이만큼(초) 뜨겁다가 일반 전이 된다.
+   *  요청값 8초 → 12초: 8초면 그 사이 엄마가 2~3번 돌아봐서 실제로 2~3개밖에 못 먹어 보상이 거의 안 느껴짐 (자동 플레이 기준) */
+  COOL_TIME: 12,
 } as const;
 
-/** 호호 불기: 뜨거운 전을 물고 있을 때 버튼 연타 */
-export const HOHO = {
-  /** 한 번 불 때 줄어드는 남은 '뜨거움' 시간 */
-  CUT: 0.16,
-  /** 한 번 불 때 소리로 오르는 의심도 */
-  SUSPICION: 1,
-} as const;
 
 /** 리필 타임: 중반(AT초)에 엄마가 소쿠리를 뜨거운 전으로 가득 채운다. 그동안 감시 없음 */
 export const REFILL_TIME = {
@@ -211,8 +210,17 @@ export const MOM_ACT = {
 /** 주변 살피기: 고개를 한쪽으로 천천히 돌렸다 돌아옴. 시선이 아이 쪽일 때 먹고 있으면 '음?' (+GLANCE_SEEN) */
 export const GLANCE = {
   DURATION: 1.9,
-  /** 시선과 아이 방향 차이가 이 안이면 보인다 */
-  SIGHT: 0.35,
+  /** 두리번: 고개가 이만큼 넘게 돌아가면 시야가 나타나고 그때부터 본다 (그 전 약 0.3초 고개 돌리는 모습이 예고) */
+  TURN_MIN: 0.4,
+} as const;
+
+/**
+ * 엄마 시야 (모든 '보는' 동작에 공통, 화면의 시야 표시와 판정이 같다).
+ * 시선 중심 = MOM.BASE_X + gaze×GAZE_PX, 아이 줄에서 그 좌우 HALF_PX 안이면 보인다.
+ */
+export const SIGHT = {
+  GAZE_PX: 52,
+  HALF_PX: 20,
 } as const;
 
 /** 갑자기 뒤돌아보기: 뒤집개를 멈칫(STOP) → 아이 쪽을 휙(LOOK) */
@@ -285,41 +293,45 @@ export const FEVER = {
   EAT_SPEED: 1.5,
 } as const;
 
-// ───────── 보너스 미션 (판마다 하나) ─────────
+// ───────── 미션 (차례대로 끝없이) ─────────
+// 의심도 아래에 미션이 줄줄이 떠 있고, 맨 앞 미션(그 전을 N개 먹기)을 깨면 다음 미션이 앞으로 온다.
+// 깰 때마다 보너스가 커진다: +30 → +40 → +50 … 최대 +80. 한 판 동안 끝없이 이어진다.
 
-export type MissionKind = 'type' | 'distinct' | 'hot' | 'clean';
 export interface MissionDef {
-  id: string;
-  kind: MissionKind;
-  /** 'type' 미션의 전 종류 */
-  type?: number;
+  /** 먹어야 할 전 종류 (JEON_TYPES 순서) */
+  type: number;
+  /** 개수 */
   target: number;
-  /** 화면 표시 이름 */
-  label: string;
+  /** 깼을 때 보너스 점수 */
   bonus: number;
+  /** 몇 번째 미션인지 (1부터) */
+  no: number;
 }
 
-export const MISSIONS: readonly MissionDef[] = [
-  { id: 'donggeurang3', kind: 'type', type: 2, target: 3, label: '동그랑땡', bonus: 60 },
-  { id: 'gamja2', kind: 'type', type: 5, target: 2, label: '감자전', bonus: 60 },
-  { id: 'pyogo2', kind: 'type', type: 4, target: 2, label: '표고전', bonus: 50 },
-  { id: 'hobak3', kind: 'type', type: 0, target: 3, label: '애호박전', bonus: 50 },
-  { id: 'kkochi2', kind: 'type', type: 3, target: 2, label: '꼬치전', bonus: 60 },
-  { id: 'distinct4', kind: 'distinct', target: 4, label: '음식', bonus: 70 },
-  { id: 'hot2', kind: 'hot', target: 2, label: '뜨거운 전', bonus: 60 },
-  { id: 'clean5', kind: 'clean', target: 5, label: '안 들키고', bonus: 80 },
-];
+export const MISSION = {
+  /** 화면에 미리 보여 주는 미션 수 (맨 앞이 지금 미션) */
+  SHOW: 3,
+  /** 개수: 2~3개 */
+  MIN_TARGET: 2,
+  MAX_TARGET: 3,
+  /** 보너스: 첫 미션 FIRST, 한 번 깰 때마다 STEP씩, 최대 MAX */
+  FIRST: 30,
+  STEP: 10,
+  MAX: 80,
+} as const;
+export const missionBonus = (no: number) => Math.min(MISSION.MAX, MISSION.FIRST + MISSION.STEP * (no - 1));
 
 // ───────── 점수 ─────────
 
 /** 칭호 (최종 점수 기준) */
 export const TITLES = [
+  // 점수 체계(일반 10 · 갓 부친 20 · 미션 +30~+80, 끝없이)에 맞춘 기준 — 자동 플레이 점수 분포로 정함
   { min: 0, name: '아기 생쥐' },
-  { min: 300, name: '꼬마 전 도둑' },
-  { min: 700, name: '날쌘 손가락' },
-  { min: 1100, name: '눈치 백단' },
-  { min: 1500, name: '전 도둑 대장' },
-  { min: 2000, name: '전설의 전 도둑' },
+  { min: 200, name: '꼬마 전 도둑' },
+  { min: 400, name: '날쌘 손가락' },
+  { min: 600, name: '눈치 백단' },
+  { min: 800, name: '전 도둑 대장' },
+  { min: 1000, name: '전설의 전 도둑' },
 ] as const;
 
 // ───────── 소리 ─────────
