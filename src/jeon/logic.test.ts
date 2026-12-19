@@ -31,6 +31,7 @@ import {
   isLooking,
   refillOne,
   sightCenterX,
+  sightView,
   isEating,
   missionProgress,
   remainingOf,
@@ -186,7 +187,7 @@ describe('의심도', () => {
     sim.kid.mouthType = 3;
     sim.kid.chew = 0;
     sim.kid.grabAt = sim.elapsed - 2;
-    run(sim, 0.2, (x) => {
+    run(sim, SIGHT.GRACE + 0.15, (x) => {
       x.mom.gaze = (x.kid.x - MOM.BASE_X) / SIGHT.GAZE_PX;
       return idle;
     });
@@ -252,7 +253,7 @@ describe('엄마의 행동', () => {
     sim.mom.t = 0;
     sim.mom.duration = QUICK.STOP;
     standAt(sim, 1);
-    const ev = run(sim, QUICK.STOP + 0.1, () => hold);
+    const ev = run(sim, QUICK.STOP + SIGHT.GRACE + 0.15, () => hold);
     expect(ev).toContain('caught');
     expect(sim.suspicion).toBeGreaterThanOrEqual(SUSPICION.FOCUS_CAUGHT);
     expect(sim.combo.n).toBe(0);
@@ -488,17 +489,39 @@ describe('엄마 시야', () => {
 });
 
 describe('리필 타임', () => {
-  it('30초에 엄마가 바쁜 동안 감시가 없고, 끝나면 빈 자리가 뜨거운 전으로 찬다', () => {
+  it('30초에 대사와 함께 바로 빈 자리가 뜨거운 전으로 차고, 그동안 엄마는 감시하지 않는다', () => {
     const sim = toPlay();
     sim.slots.filter((s) => s.type === 1 && s.has).slice(0, 3).forEach((s) => (s.has = false));
     sim.elapsed = REFILL_TIME.AT - 0.1;
     const ev1 = run(sim, 0.2);
     expect(ev1).toContain('refillTime');
-    const ev2 = run(sim, REFILL_TIME.DURATION);
-    expect(ev2).not.toContain('look');
-    expect(ev2).toContain('refillTimeDone');
+    expect(sim.mom.line).toBe(REFILL_TIME.LINE);
     expect(sim.slots.every((s) => s.has)).toBe(true);
     expect(sim.slots.filter((s) => s.fresh)).toHaveLength(3 + (BASKET.MAX_PER_TYPE - BASKET.START_PER_TYPE) * JEON_TYPES.length);
+    const ev2 = run(sim, REFILL_TIME.DURATION);
+    expect(ev2).not.toContain('look');
+    expect(sim.refillTime.phase).toBe('done');
+  });
+
+  it('노란 시야가 눈에서 다 뻗어 나오기 전에는 걸리지 않고, 걸릴 땐 언제나 시야가 다 나와 있다', () => {
+    let catches = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const sim = createSim();
+      const rng = seededRng(seed);
+      startGame(sim, rng);
+      run(sim, COUNTDOWN_DURATION + DT, () => idle, rng);
+      sim.oppa.phase = 'none';
+      for (let i = 0; i < 50 * 60 && !sim.gameOver && sim.phase === 'play'; i++) {
+        const before = sim.mom.sightT;
+        const ev = stepSim(sim, DT, { eat: rng() < 0.7, dir: rng() < 0.1 ? (rng() < 0.5 ? -1 : 1) : 0 }, rng);
+        if (ev.includes('caught')) {
+          catches++;
+          expect(before + DT).toBeGreaterThanOrEqual(SIGHT.GRACE);
+          expect(sightView(sim)?.alpha).toBe(1);
+        }
+      }
+    }
+    expect(catches).toBeGreaterThan(0);
   });
 });
 

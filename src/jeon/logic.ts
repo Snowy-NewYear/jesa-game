@@ -114,7 +114,6 @@ export type SimEvent =
   | 'momLine'
   | 'gaugeHidden'
   | 'refillTime'
-  | 'refillTimeDone'
   | 'hotBite'
   | 'oppaWarn'
   | 'oppaEnter'
@@ -189,6 +188,11 @@ export interface Sim {
     nextActIn: number;
     /** 이번 행동에서 이미 걸렸는가 (1회당 한 번) */
     caughtThis: boolean;
+    /** 시야가 보인 지 몇 초 (그리기와 판정이 같이 쓴다) */
+    sightT: number;
+    /** 걸린 뒤 시야를 더 보여 줄 남은 시간과 그때 시야 중심 */
+    sightHold: number;
+    sightHoldC: number;
     /** 이번 집중 감시가 페이크인가 (전조 단계에서 정해짐) */
     fake: boolean;
     /** 주변 살피기 방향 (-1 / 1) */
@@ -297,6 +301,9 @@ export function createSim(): Sim {
       duration: 999,
       nextActIn: -1,
       caughtThis: false,
+      sightT: 0,
+      sightHold: 0,
+      sightHoldC: 0,
       fake: false,
       glanceDir: 1,
       side: 1,
@@ -771,11 +778,10 @@ function checkLook(sim: Sim, events: SimEvent[]) {
   const m = sim.mom;
   const k = sim.kid;
   if (isFever(sim) || m.caughtThis) return;
-  if (m.state === 'glance') {
-    // 두리번: 고개가 충분히 돌아가 시야가 보이는 동안, 그 안에서 먹으면 다른 '보기'와 똑같이 들킨다
-    if (!(isEating(sim) && Math.abs(m.gaze) > GLANCE.TURN_MIN && inSight(sim))) return;
-  } else if (!isLooking(m.state) || !isEating(sim) || !inSight(sim)) return;
-  // 보는 동작: 화면에 그린 시야(아이 줄에서 시선 중심 ± HALF_PX) 안에서 먹고 있을 때만 들킨다
+  // 화면에 그린 노란 시야가 눈에서 다 뻗어 나온 뒤(GRACE), 그 안(시선 중심 ± HALF_PX)에서 먹고 있을 때만 들킨다
+  if (!sightOn(sim) || m.sightT < SIGHT.GRACE || !isEating(sim) || !inSight(sim)) return;
+  m.sightHold = SIGHT.HOLD;
+  m.sightHoldC = sightCenterX(sim);
   if (m.state === 'suspectWatch') {
     // 빨간 시야(의심 감시): 집거나, 옆으로 돌아 오물오물 씹거나, 삼키는 중이면 모두 들킨다
     k.stun = KID.STUN;
@@ -1026,6 +1032,27 @@ function addGain(sim: Sim, hot: boolean) {
 export function sightCenterX(sim: Sim) {
   return MOM.BASE_X + sim.mom.gaze * SIGHT.GAZE_PX;
 }
+/** 지금 엄마 시야(노란 빛)가 나와 있는가 — 보는 동작 전부 + 두리번(고개가 충분히 돌아갔을 때) */
+export function sightOn(sim: Sim) {
+  if (sim.phase !== 'play' || isFever(sim) || sim.gameOver) return false;
+  const st = sim.mom.state;
+  return isLooking(st) || (st === 'glance' && Math.abs(sim.mom.gaze) > GLANCE.TURN_MIN);
+}
+/** 그릴 시야: 진하기(뻗어 나오는 중엔 옅게)·중심. 판정은 alpha가 1일 때만 */
+export function sightView(sim: Sim): { alpha: number; center: number; reach: number } | null {
+  const m = sim.mom;
+  if (sightOn(sim)) {
+    const r = Math.min(1, m.sightT / SIGHT.GRACE);
+    return { alpha: 0.45 + 0.55 * r, center: sightCenterX(sim), reach: r };
+  }
+  if (m.sightHold > 0) return { alpha: Math.min(1, m.sightHold / 0.3), center: m.sightHoldC, reach: 1 };
+  return null;
+}
+function stepSight(sim: Sim, dt: number) {
+  const m = sim.mom;
+  m.sightT = sightOn(sim) ? m.sightT + dt : 0;
+  m.sightHold = Math.max(0, m.sightHold - dt);
+}
 export function inSight(sim: Sim) {
   return Math.abs(sim.kid.x - sightCenterX(sim)) <= SIGHT.HALF_PX;
 }
@@ -1051,24 +1078,24 @@ function stepRefillTime(sim: Sim, dt: number, events: SimEvent[]) {
       rt.t = 0;
       m.nextActIn = Math.max(m.nextActIn, 1.5);
       say(sim, REFILL_TIME.LINE, MOM_LINES.SHOW_TIME + 0.6);
+      // 대사와 함께 바로 빈 자리를 갓 부친 전으로 채운다
+      let n = 0;
+      for (const s of sim.slots) {
+        if (s.has) continue;
+        s.has = true;
+        s.fresh = true;
+        s.heat = FRESH.COOL_TIME;
+        n++;
+      }
+      sim.lastRefill = { type: -1, count: n, t: 0 };
       events.push('refillTime');
     }
     return;
   }
   if (rt.phase !== 'on') return;
+  // 발그레 뿌듯한 표정을 잠깐 보여 주고 다시 전 부치기
   rt.t += dt;
-  if (rt.t < REFILL_TIME.DURATION) return;
-  rt.phase = 'done';
-  let n = 0;
-  for (const s of sim.slots) {
-    if (s.has) continue;
-    s.has = true;
-    s.fresh = true;
-    s.heat = FRESH.COOL_TIME;
-    n++;
-  }
-  sim.lastRefill = { type: -1, count: n, t: 0 };
-  events.push('refillTimeDone');
+  if (rt.t >= REFILL_TIME.DURATION) rt.phase = 'done';
 }
 
 /** 피버 타임: 남은 10초에 초인종 → '!' → 엄마가 나감 → 피버 */
@@ -1170,6 +1197,7 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       }
       stepCool(sim, dt);
       if (!sim.gameOver) stepKid(sim, dt, input, events);
+      stepSight(sim, dt);
       if (!sim.gameOver) checkLook(sim, events);
       if (!sim.gameOver) stepSuspicion(sim, dt);
       if (sim.gameOver || sim.elapsed >= GAME.DURATION) {

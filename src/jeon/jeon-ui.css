@@ -69,7 +69,7 @@
 }
 .jeon-gauge__track {
   position: relative;
-  height: 14px;
+  height: 21px; /* 세로 1.5배 */
   overflow: hidden;
   border: 2px solid var(--tan-deep);
   border-radius: 999px;
@@ -91,7 +91,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--brown-soft);
   letter-spacing: 0.2em;
@@ -585,6 +585,12 @@
 .jeon-scold.is-question {
   color: var(--indigo);
 }
+.jeon-scold.is-proud {
+  border-color: #e07a8a;
+  background: #ffe4ea;
+  color: #b23a52;
+  box-shadow: 0 2px 0 #e07a8a;
+}
 .jeon-scold.is-orange {
   border-color: #d9762b;
   background: #ffe2c2;
@@ -890,50 +896,51 @@
 .jeon-missions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
+/* 미션 칩: 1.3배. 전 그림은 폭만 정하고 높이는 auto — 원본 비율 그대로 */
 .jeon-mq {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  min-height: 24px;
-  padding: 1px 6px;
+  gap: 3px;
+  min-height: 31px;
+  padding: 1px 8px;
   border: 2px solid #d8cfee;
   border-radius: 999px;
   background: #f6f3ff;
   color: var(--indigo-soft);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   opacity: 0.75;
   animation: pop 0.3s ease-out;
 }
 .jeon-mq .jeon-ico {
-  width: 20px;
-  height: 17px;
+  width: 26px;
+  height: auto;
 }
 .jeon-mq.is-now {
   border-color: #8f7fd6;
   background: #fff;
   color: var(--indigo);
-  font-size: 13px;
+  font-size: 17px;
   opacity: 1;
   box-shadow: 0 2px 0 #b9aee0;
 }
 .jeon-mq.is-now .jeon-ico {
-  width: 26px;
-  height: 22px;
+  width: 34px;
+  height: auto;
 }
 .jeon-mq.is-now em {
-  margin-left: 3px;
+  margin-left: 4px;
   font-style: normal;
-  font-size: 11px;
+  font-size: 14px;
   color: #b4566a;
 }
 .jeon-mq + .jeon-mq::before {
   content: '›';
-  margin: 0 3px 0 -4px;
+  margin: 0 4px 0 -5px;
   color: #b9aee0;
 }
 .jeon-mini .is-mission {

@@ -3,14 +3,14 @@
 // → 눈 덮인 앞마당의 전 소쿠리 → 소쿠리 앞에 앉은 내 캐릭터(마을 캐릭터, 없으면 토끼).
 // 엄마 자세·시선, 소쿠리의 전은 모두 logic.ts 값을 그대로 그린다.
 
-import { BASKET, GLANCE, KID, MOM, SIGHT, WORLD, JEON_TYPES, SUSPICION } from './constants';
+import { BASKET, KID, MOM, SIGHT, WORLD, JEON_TYPES, SUSPICION } from './constants';
 import hanokUrl from './assets/yard/o_hanok.png';
 import camAUrl from './assets/yard/o_camA.png';
 import camTree2Url from './assets/yard/o_camTree2.png';
 import plBUrl from './assets/yard/o_plB.png';
 import { loadMomArt, MOM_DY, MOM_FACE, MOM_HAND, MOM_HEAD_W, type MomArt } from './momArt';
 import { CELL, charFrame, loadCharSheets, sheetFrame, type CharSheets } from './kidArt';
-import { isEating, isFever, isFocus, isLooking, isMouthFull, nearestSlot, sightCenterX, type Sim } from './logic';
+import { isEating, isFever, isFocus, isMouthFull, nearestSlot, sightView, type Sim } from './logic';
 import {
   buildJeon,
   buildKid,
@@ -541,6 +541,8 @@ export class Renderer {
 
   private momState(sim: Sim) {
     if (sim.mom.state === 'happy') return 'happy';
+    // 갓 부친 전을 막 채우고 발그레 뿌듯
+    if (sim.phase === 'play' && sim.refillTime.phase === 'on' && sim.mom.state === 'cook') return 'proud';
     return sim.phase === 'play' || (sim.phase === 'end' && sim.gameOver) ? sim.mom.state : 'cook';
   }
 
@@ -551,6 +553,10 @@ export class Renderer {
     const HOP = 0.36;
     if ((st === 'quickStop' || st === 'react' || st === 'leaveAlert' || st === 'suspectTurn' || st === 'angry') && m.t < HOP)
       return -Math.round(Math.sin((m.t / HOP) * Math.PI) * 6);
+    if (st === 'proud') {
+      const t = sim.refillTime.t;
+      return t < 0.8 ? -Math.round(Math.abs(Math.sin(t * Math.PI * 2.5)) * 2) : 0;
+    }
     return 0;
   }
 
@@ -580,7 +586,7 @@ export class Renderer {
     const m = sim.mom;
     const state = this.momState(sim);
     const { headX, headY, bodyY } = this.momPose(sim, L);
-    const front = state === 'cook' || state === 'focusStop' || state === 'focusSuspect' || state === 'refill' || state === 'fakeBack' || state === 'happy';
+    const front = state === 'cook' || state === 'focusStop' || state === 'focusSuspect' || state === 'refill' || state === 'fakeBack' || state === 'happy' || state === 'proud';
     const turn: -1 | 0 | 1 = front ? 0 : m.gaze < -0.3 ? -1 : m.gaze > 0.3 ? 1 : 0;
     const art = this.mom;
     if (art) {
@@ -700,6 +706,26 @@ export class Renderer {
         this.R(rx, ey - 2, 1, 1, ink);
         this.R(mx - 1, my, 3, 1, C.mouth);
         break;
+      case 'proud': {
+        // 뿌듯: 웃는 눈 ^ ^ + 발그레 볼 + 활짝 웃는 입 + 반짝
+        this.R(lx, ey, 2, 1, ink);
+        this.R(rx, ey, 2, 1, ink);
+        this.R(lx - 1, ey + 1, 1, 1, ink);
+        this.R(lx + 2, ey + 1, 1, 1, ink);
+        this.R(rx - 1, ey + 1, 1, 1, ink);
+        this.R(rx + 2, ey + 1, 1, 1, ink);
+        const blush = 'rgba(240,96,110,0.75)';
+        this.R(lx - 3, ey + 2, 3, 2, blush);
+        this.R(rx + 2, ey + 2, 3, 2, blush);
+        this.R(mx - 1, my, 3, 1, '#8a3a34');
+        this.R(mx, my + 1, 1, 1, '#8a3a34');
+        if (Math.floor(sim.clock * 4) % 2 === 0) {
+          const sx = headX + MOM_HEAD_W + 1;
+          this.R(sx, headY + 2, 1, 3, '#ffe066');
+          this.R(sx - 1, headY + 3, 3, 1, '#ffe066');
+        }
+        break;
+      }
       case 'refill':
       case 'happy':
         // 웃는 눈 ^ ^
@@ -890,20 +916,20 @@ export class Renderer {
    * 보는 동작 전부 + 두리번(고개가 충분히 돌아갔을 때)에 그린다.
    */
   private drawFocusLight(sim: Sim, L: Layout, face: { x: number; eyeY: number }) {
-    if (sim.phase !== 'play' || isFever(sim)) return;
-    const st = sim.mom.state;
-    const glancing = st === 'glance' && Math.abs(sim.mom.gaze) > GLANCE.TURN_MIN;
-    if (!isLooking(st) && !glancing) return;
+    // 판정과 같은 함수(sightView)로 그린다: 뻗어 나오는 중(옅게) → 다 나오면 판정 시작
+    const v = sightView(sim);
+    if (!v) return;
     const { ctx, W } = this;
     // 두 눈에서 시작하는 사다리꼴 빛 → 아이 줄에서 판정 폭(시선 중심 ± HALF_PX)
     const ey = face.eyeY;
     const lx = face.x - 6;
     const rx = face.x + 5;
-    const bottom = L.kidFeet + 2;
+    const full = L.kidFeet + 2;
+    const bottom = Math.round(ey + (full - ey) * v.reach);
     const kidRow = L.kidFeet - 14;
-    const c = sightCenterX(sim);
-    const fill = 'rgba(255,248,200,0.26)';
-    const edge = 'rgba(255,212,60,0.85)';
+    const c = v.center;
+    const fill = `rgba(255,248,200,${(0.26 * v.alpha).toFixed(3)})`;
+    const edge = `rgba(255,212,60,${(0.85 * v.alpha).toFixed(3)})`;
     for (let y = ey + 1; y <= bottom; y++) {
       const t = (y - ey) / (kidRow - ey);
       const x0 = Math.round(lx + (c - SIGHT.HALF_PX - lx) * t);

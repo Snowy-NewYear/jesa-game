@@ -4,7 +4,7 @@ import { setVibrationEnabled, vibrate } from '../kite/haptics';
 import { loadSettings, saveSettings, type KiteSettings } from '../kite/storage';
 import SettingsPanel, { GearButton } from '../kite/ui/SettingsPanel';
 import { jeonAudio } from './audio';
-import { COUNTDOWN_DURATION, GAME, GOAL, JEON_TYPES, MOM_LINES, OPPA, SUSPECT, SUSPICION, VIBRATION, type MissionDef } from './constants';
+import { COUNTDOWN_DURATION, GAME, GOAL, JEON_TYPES, MOM_LINES, OPPA, REFILL_TIME, SUSPECT, SUSPICION, VIBRATION, type MissionDef } from './constants';
 import HowTo from './HowTo';
 import {
   createSim,
@@ -412,11 +412,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           jeonAudio.play('hide');
           notify('이제 엄마 표정을 봐!', 2, 1800);
           break;
-        case 'refillTime':
-          jeonAudio.play('refill');
-          notify('전 부치는 중…', 2, 1800);
-          break;
-        case 'refillTimeDone': {
+        case 'refillTime': {
           jeonAudio.play('refill');
           const n = sim.lastRefill?.count ?? 0;
           notify(n > 0 ? `갓 부친 전 +${n}개!` : '갓 부친 전 등장!', 2, 2000);
@@ -665,7 +661,9 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         ? ' is-orange'
         : hud.momLine === MOM_LINES.MID_LINE
           ? ' is-question'
-          : '';
+          : hud.momLine === REFILL_TIME.LINE
+            ? ' is-proud'
+            : '';
   // 평상시: 엄마가 콧노래 ♪~ (가끔)
   const humming = playing && !hud.fever && !hud.momLine && hud.momState === 'cook' && hud.suspicion < MOM_LINES.MID && hud.clock % 7 < 2;
 
