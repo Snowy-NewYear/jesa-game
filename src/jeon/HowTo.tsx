@@ -285,30 +285,26 @@ export default function HowTo({ onClose, onStart }: { onClose: () => void; onSta
   return (
     <div className="overlay tut-overlay" role="dialog" aria-modal="true" aria-label="게임 방법">
       <div className="v-card tut-card howto-card">
-        <button type="button" className="tut-close" aria-label="게임 방법 닫기" onClick={onClose}>
-          ✕
-        </button>
-        <p className="card-eyebrow">
-          게임 방법 {i + 1}/{PAGES.length}
-        </p>
-        <h2 className="card-title tut-title">{page.title}</h2>
-        <Scene key={i} page={page} />
-        {page.icons && <Icons kind={page.icons} />}
-        <p className="tut-lead">{page.lead}</p>
-        {(page.items || page.warn) && (
-          <ul className="tut-lines">
-            {page.items?.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-            {page.warn && <li className="howto-warn">{page.warn}</li>}
-          </ul>
-        )}
-        <div className="tut-dots" aria-hidden>
-          {PAGES.map((_, k) => (
-            <i key={k} className={k === i ? 'is-on' : ''} />
-          ))}
+        <div className="tut-body">
+          <button type="button" className="tut-close" aria-label="게임 방법 닫기" onClick={onClose}>
+            ✕
+          </button>
+          {/* 페이지 수(1/8)·아래 동그라미는 뺐다 (수정 요청 2026-12-21). 단계 제목(① …)으로 어디쯤인지 보인다 */}
+          <p className="card-eyebrow">게임 방법</p>
+          <h2 className="card-title tut-title">{page.title}</h2>
+          <Scene key={i} page={page} />
+          {page.icons && <Icons kind={page.icons} />}
+          <p className="tut-lead">{page.lead}</p>
+          {(page.items || page.warn) && (
+            <ul className="tut-lines">
+              {page.items?.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+              {page.warn && <li className="howto-warn">{page.warn}</li>}
+            </ul>
+          )}
         </div>
-        <div className="card-actions card-actions--row">
+        <div className="card-actions card-actions--row tut-actions">
           <button type="button" className="v-btn" onClick={() => (i === 0 ? onClose() : setI(i - 1))}>
             {i === 0 ? '닫기' : '이전'}
           </button>

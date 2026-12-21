@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { setVibrationEnabled, vibrate } from '../kite/haptics';
 import { loadSettings, saveSettings, type KiteSettings } from '../kite/storage';
-import SettingsPanel, { GearButton } from '../kite/ui/SettingsPanel';
+import SettingsPanel, { ExitButton, GearButton, LeaveConfirm, Medal } from '../kite/ui/SettingsPanel';
 import { jeonAudio } from './audio';
 import { COUNTDOWN_DURATION, GAME, GOAL, JEON_TYPES, MOM_LINES, OPPA, REFILL_TIME, SUSPECT, SUSPICION, VIBRATION, type MissionDef } from './constants';
 import HowTo from './HowTo';
@@ -26,7 +26,7 @@ import {
 import { submitJeonRank, type RankInfo } from './rank';
 import { Renderer } from './render';
 import { jeonIconUrl } from './sprites';
-import { applyGame, LocalStorageJeonRepository, titleFor, type JeonOutcome, type JeonStats, type JeonStatsRepository } from './stats';
+import { applyGame, LocalStorageJeonRepository, type JeonOutcome, type JeonStats, type JeonStatsRepository } from './stats';
 // 공용 UI(HUD·카드·버튼·게임 방법)는 연날리기 스타일시트를 그대로 쓴다 → 크기·디자인 통일
 import '../kite/kite.css';
 import './jeon-ui.css';
@@ -150,7 +150,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const pointersRef = useRef<Record<HoldKey, Set<number>>>({ eat: new Set(), left: new Set(), right: new Set() });
   const keysRef = useRef<Record<HoldKey, boolean>>({ eat: false, left: false, right: false });
   const repo = useMemo(() => statsRepository ?? new LocalStorageJeonRepository(), [statsRepository]);
-  const [stats, setStats] = useState<JeonStats>(() => repo.load());
+  const [, setStats] = useState<JeonStats>(() => repo.load());
   const onGameEndRef = useRef(onGameEnd);
   onGameEndRef.current = onGameEnd;
   const timersRef = useRef<number[]>([]);
@@ -168,6 +168,8 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const [howto, setHowto] = useState(false);
   /** 톱니바퀴 설정 창 (시작 화면에서도, 게임 중에도: 게임 중엔 일시정지) */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 게임 중 [나가기]를 눌렀을 때 묻는 창 */
+  const [leaveAsk, setLeaveAsk] = useState(false);
   /** 들켰을 때 빨간 화면 + 큰 느낌표 (매번 다시 재생되게 번호) */
   const [caughtFx, setCaughtFx] = useState(0);
   const goalAtRef = useRef<number | null>(null);
@@ -290,6 +292,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   }, [resetTransient]);
 
   const backToVillage = useCallback(() => {
+    setLeaveAsk(false);
     resetToIdle(simRef.current);
     resetTransient();
     setHowto(false);
@@ -605,8 +608,10 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
             : null;
     const down = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
-        if (simRef.current.paused) resume();
-        else pause();
+        if (simRef.current.paused) {
+          setLeaveAsk(false);
+          resume();
+        } else pause();
         return;
       }
       const ph = simRef.current.phase;
@@ -667,6 +672,16 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   // 평상시: 엄마가 콧노래 ♪~ (가끔)
   const humming = playing && !hud.fever && !hud.momLine && hud.momState === 'cook' && hud.suspicion < MOM_LINES.MID && hud.clock % 7 < 2;
 
+  // 위쪽 막대의 남은 시간·점수는 실제 게임이 시작된 뒤에만 (시작 화면·게임 방법·카운트다운·결과 창에서는 숨김)
+  const showScores = phase === 'play' || phase === 'end';
+  /** 오른쪽 위 [나가기]: 게임 중이면 멈추고 한 번 묻고, 아니면 바로 마을로 */
+  const onExit = () => {
+    if (isActivePhase(simRef.current.phase)) {
+      pause();
+      setSettingsOpen(false); // pause()가 여는 설정 창 대신 나가기 확인 창
+      setLeaveAsk(true);
+    } else backToVillage();
+  };
   const onGear = () => {
     if (settingsOpen) resume();
     else if (isActivePhase(phase)) pause();
@@ -675,20 +690,23 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
 
   return (
     <div className="kite-root jeon-root" onContextMenu={(e) => e.preventDefault()}>
-      <header className="kite-hud jeon-hud">
+      {/* 위쪽 막대: 왼쪽 톱니바퀴(설정) · 게임 이름 / 오른쪽 시간·점수 · [나가기] — 연날리기와 같은 틀 */}
+      <header className={`kite-hud jeon-hud v-topbar${showScores ? ' has-scores' : ''}`}>
+        <GearButton onClick={onGear} disabled={phase === 'end' || phase === 'result' || leaveAsk} />
         <h1 className="kite-title">전 훔쳐먹기</h1>
-        <dl className="kite-scores">
-          <div className={hud.fever ? 'is-fever' : playing && hud.timeLeft <= 10 ? 'is-hurry' : ''}>
-            <dt>{hud.fever ? '피버 타임' : '남은 시간'}</dt>
-            <dd>{formatClock(hud.timeLeft)}</dd>
-          </div>
-          <div>
-            <dt>점수</dt>
-            <dd key={hud.score}>{hud.score}</dd>
-          </div>
-        </dl>
-        {/* 오른쪽 위 톱니바퀴: 연날리기와 같은 버튼·설정 창 (게임 중이면 멈춘다) */}
-        <GearButton onClick={onGear} disabled={phase === 'end' || phase === 'result'} />
+        {showScores && (
+          <dl className="kite-scores">
+            <div className={hud.fever ? 'is-fever' : playing && hud.timeLeft <= 10 ? 'is-hurry' : ''}>
+              <dt>{hud.fever ? '피버 타임' : '남은 시간'}</dt>
+              <dd>{formatClock(hud.timeLeft)}</dd>
+            </div>
+            <div>
+              <dt>점수</dt>
+              <dd key={hud.score}>{hud.score}</dd>
+            </div>
+          </dl>
+        )}
+        <ExitButton onClick={onExit} />
       </header>
 
       {showGauge && (
@@ -786,11 +804,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
               <p className="card-eyebrow">눈꽃마을 · 전 부치기</p>
               <h2 className="card-title">전 훔쳐먹기</h2>
               <p className="card-text">엄마 몰래 전 {GOAL.MIN_EAT}개 이상 먹기!</p>
-              {stats.playCount > 0 && (
-                <p className="card-stats">
-                  최고 {stats.best}점 · {titleFor(stats.best).name}
-                </p>
-              )}
               <div className="card-actions card-actions--row start-actions">
                 <button type="button" className="v-btn" onClick={() => setHowto(true)}>
                   게임 방법
@@ -807,13 +820,17 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
 
         {phase === 'result' && outcome && <JeonResult outcome={outcome} rank={rank} onRetry={start} onHome={goHome} onVillage={backToVillage} />}
 
-        {settingsOpen && (
-          <SettingsPanel
-            settings={settings}
-            onChange={changeSettings}
-            onResume={resume}
-            onHome={paused ? goHome : undefined}
-            onVillage={backToVillage}
+        {settingsOpen && !leaveAsk && (
+          <SettingsPanel settings={settings} onChange={changeSettings} onResume={resume} onHome={paused ? goHome : undefined} />
+        )}
+
+        {leaveAsk && (
+          <LeaveConfirm
+            onLeave={backToVillage}
+            onStay={() => {
+              setLeaveAsk(false);
+              resume();
+            }}
           />
         )}
       </div>
@@ -892,8 +909,9 @@ function NoticeText({ text }: { text: string }) {
   );
 }
 
+/** 결과 창 (수정 요청 2026-12-21: 연날리기와 같은 틀로 단순하게) — 제목 · 신기록 · 큰 점수 · 칭호 · 기록 3줄 · 구분선 · 랭킹 한 줄 · 버튼 */
 function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: JeonOutcome; rank: RankInfo | 'loading' | null; onRetry: () => void; onHome: () => void; onVillage: () => void }) {
-  const { score, eaten, hotEaten, missionsCleared, missionBonus, cleared, isNewBest, stats, title, next, lastCause, master } = outcome;
+  const { score, eaten, missionsCleared, missionBonus, cleared, isNewBest, title, lastCause } = outcome;
   return (
     <div className="overlay">
       {isNewBest && cleared && (
@@ -913,73 +931,42 @@ function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: Je
           ))}
         </div>
       )}
-      <div className={`v-card result-card jeon-result${isNewBest ? ' is-best' : ''}${master ? ' is-master' : ''}${!cleared ? ' is-fail' : ''}`}>
-        {/* 1. 제목 */}
+      <div className={`v-card result-card rs-card jeon-result${isNewBest && cleared ? ' is-best' : ''}${!cleared ? ' is-fail' : ''}`}>
         <h2 className="card-title">{resultTitle(outcome)}</h2>
-        {/* 2. 최종 점수 (가장 크게) */}
-        <p className="jeon-score" aria-label={`점수 ${score}점`}>
-          <span>점수</span>
-          <b>{score}</b>
-          <span>점</span>
+        {isNewBest && <p className="rs-new">신기록!</p>}
+        <p className="rs-big" aria-label={`점수 ${score}점`}>
+          {score}점
         </p>
-        <p className="jeon-best">최고 {stats.best}점</p>
-        {/* 3. 칭호 */}
-        <div className="title-badge">
+        {!cleared && <p className="rs-cause">{causeText(lastCause, eaten)}</p>}
+
+        <p className="rs-title">
+          <Medal />
           <b>{title.name}</b>
-        </div>
-        {/* 4. 신기록 · 전체 순위 */}
-        {(isNewBest || rank !== null) && (
-          <div className="jeon-rank-row" aria-live="polite">
-            {isNewBest && <span className="new-best">신기록!</span>}
-            {rank !== null && (
-              <span className="jeon-rank">
-                {rank === 'loading' ? (
-                  '순위 확인 중…'
-                ) : (
-                  <>
-                    {rank.loggedIn ? '' : '이 기록이면 '}
-                    {rank.total}명 중 <b>{rank.rank}위</b>
-                  </>
-                )}
-              </span>
-            )}
-          </div>
-        )}
-        {rank !== null && rank !== 'loading' && !rank.loggedIn && <p className="jeon-rank-note">로그인하면 마을 랭킹 게시판에 올라가요</p>}
-        {/* 5. 엄마 엔딩 대사 또는 실패 이유 */}
-        {master && <p className="jeon-master">엄마: “{MOM_LINES.MASTER_LINE}”</p>}
-        {!cleared && <p className="jeon-cause">{causeText(lastCause, eaten)}</p>}
-        {/* 6. 먹은 전 · 갓 부친 전 · 최대 콤보 · 콤보 보너스 */}
-        <div className="jeon-mini jeon-mini--4">
-          <span>
-            먹은 전 <b>{eaten}개</b>
-          </span>
-          <span className="is-hot">
-            갓 부친 전 <b>{hotEaten}개</b>
-          </span>
-          <span className="is-mission">
-            깬 미션 <b>{missionsCleared}개</b>
-          </span>
-          <span className="is-mission">
-            미션 보너스 <b>+{missionBonus}점</b>
-          </span>
-        </div>
-        {/* 9. 다음 칭호 */}
-        <p className="next-title">
-          {next ? (
-            <>
-              <b>{next.title.name}</b>까지 {next.remaining}점
-            </>
-          ) : (
-            '최고 칭호 달성!'
-          )}
         </p>
-        {/* 10. 버튼 */}
+
+        <dl className="rs-list">
+          <div>
+            <dt>먹은 전</dt>
+            <dd>{eaten}개</dd>
+          </div>
+          <div>
+            <dt>깬 미션</dt>
+            <dd>{missionsCleared}개</dd>
+          </div>
+          <div>
+            <dt>미션 보너스</dt>
+            <dd>+{missionBonus}점</dd>
+          </div>
+        </dl>
+
+        <hr className="rs-sep" />
+        <JeonRankNote rank={rank} />
+
         <div className="card-actions">
           <button type="button" className="v-btn v-btn--main" onClick={onRetry}>
             재도전
           </button>
-          <div className="card-actions--row">
+          <div className="card-actions--row card-actions--two">
             <button type="button" className="v-btn" onClick={onHome}>
               처음으로
             </button>
@@ -990,5 +977,22 @@ function JeonResult({ outcome, rank, onRetry, onHome, onVillage }: { outcome: Je
         </div>
       </div>
     </div>
+  );
+}
+
+/** 구분선 아래 한 줄: 전체 순위 (손님은 '로그인하면 랭킹에 기록돼요', 마을 밖이면 없음) */
+function JeonRankNote({ rank }: { rank: RankInfo | 'loading' | null }) {
+  if (rank === null) return null;
+  if (rank === 'loading') return <p className="rs-note">전체 순위 확인 중…</p>;
+  if (rank.loggedIn)
+    return (
+      <p className="rs-note">
+        전체 랭킹 <b>{rank.rank}위</b> / {rank.total}명
+      </p>
+    );
+  return (
+    <p className="rs-note">
+      이 기록이면 전체 <b>{rank.rank}위</b> · 로그인하면 랭킹에 기록돼요
+    </p>
   );
 }

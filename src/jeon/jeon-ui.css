@@ -953,3 +953,16 @@
 .howto-clear {
   color: #b4566a;
 }
+
+/* ───── 세로형 공통 UI (수정 요청 2026-12-21) ─────
+   위쪽 막대·시작 창·게임 방법·결과 창·조작 영역 크기는 kite.css 끝 '세로형 공통 UI'에서 연날리기와 같게 맞춘다.
+   여기에는 전 게임에만 필요한 것만 둔다. */
+.jeon-hud.v-topbar .kite-scores dd { min-width: 2.6em; }
+/* 게임 방법 그림: 카드 안에 버튼까지 다 들어오게 조금 낮게, 그림·조작 예시·글 사이 간격은 고르게 */
+.howto-card .howto-scene { gap: 8px; }
+.howto-card .howto-frame { height: min(176px, 23vh); }
+.howto-card .howto-icons,
+.howto-card .howto-missions { margin: 2px 0; }
+/* 결과 창: 실패하면 큰 점수는 남색(성공은 기본 남색 그대로, 신기록 테두리만 금색) */
+.jeon-result.rs-card .rs-big { color: var(--indigo); }
+.jeon-result.is-fail .rs-big { color: var(--indigo-soft); }
