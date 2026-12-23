@@ -1,6 +1,6 @@
 // 게임 규칙. 화면·입력과 분리된 순수 상태 기계라 테스트로 검증할 수 있다.
 //
-// 핵심: 엄마와 오빠의 행동을 보고 판단하는 눈치싸움
+// 핵심: 엄마의 행동을 보고 판단하는 눈치싸움
 //  - 바구니의 전은 고정 위치의 개별 객체. 손 닿는 범위의 전만 먹을 수 있고, 먹으면 그 자리만 빈다.
 //  - 엄마는 전을 부치다가 주변 살피기 · 갑자기 뒤돌아보기 · 집중 감시(가끔 페이크) · 다가가기 · 리필을 한다.
 //    모든 행동은 판정 전에 전조(젓가락 멈춤, 고개 돌림, 상체 들기)가 있다.
@@ -8,7 +8,7 @@
 //    전을 먹을 때도 의심도가 조금씩 오르고, 쉬면 초당 7씩 내려간다.
 //  - 의심도 100 → '엄마가 의심해!' 1초 전조 뒤 5초 집중 감시. 그동안 새로 먹다 걸리면 탈락, 넘기면 의심도 50.
 //  - 엄마가 리필하면 소쿠리의 전이 처음보다 더 많이 쌓인다 (종류마다 최대 12개).
-//  - 오빠는 예고(발소리) 뒤 지나가며, 먹는 걸 실제로 보면 '너 뭐 먹어?' → 반응 시간 안에 멈추면 넘어가고, 계속 먹으면 고자질한다.
+//  - 먹는 동안(집기~삼키기)은 제자리. 엄마 대사는 화면에 띄우지 않는다 (머리 위 도트 아이콘만).
 //  - 연속으로 먹으면 콤보 배율, 뜨거운 전은 호호 불어 빨리 식힐 수 있다.
 //  - 마지막 10초: 손님이 와서 엄마가 자리를 비우는 피버 타임.
 //  - 60초가 끝났을 때 5개 이상 먹었으면 성공.
@@ -32,7 +32,6 @@ import {
   MOM_ACT,
   MOM_LINES,
   MOM_POSE,
-  OPPA,
   QUICK,
   REFILL,
   REFILL_TIME,
@@ -40,7 +39,6 @@ import {
   SUSPICION,
   SCORE,
   SIGHT,
-  WORLD,
   suspicionOf,
   tickInterval,
   MISSION,
@@ -79,7 +77,6 @@ export type EatState = 'idle' | 'reach' | 'chew' | 'swallow';
 export const SMUG_POSES = ['whistle', 'lookUp', 'scratch', 'handsBack', 'toeTap'] as const;
 export type SmugPose = (typeof SMUG_POSES)[number];
 
-export type OppaPhase = 'none' | 'wait' | 'warn' | 'walk' | 'pause' | 'spot' | 'point' | 'done';
 
 /** 탈락·실패 원인 */
 export type Cause = { kind: 'caught' } | { kind: 'tooFew' } | null;
@@ -115,12 +112,6 @@ export type SimEvent =
   | 'gaugeHidden'
   | 'refillTime'
   | 'hotBite'
-  | 'oppaWarn'
-  | 'oppaEnter'
-  | 'step'
-  | 'oppaSpot'
-  | 'oppaMiss'
-  | 'tattle'
   | 'missionDone'
   | 'doorbell'
   | 'feverStart'
@@ -213,24 +204,7 @@ export interface Sim {
     lineLevel: number;
     lineCooldown: number;
   };
-  oppa: {
-    phase: OppaPhase;
-    at: number;
-    x: number;
-    dir: number;
-    t: number;
-    stepT: number;
-    /** 이번 판 걷는 속도 (칸/초) */
-    speed: number;
-    /** 멈춰 두리번거릴 x (없으면 NaN) */
-    pauseX: number;
-    /** 이미 한 번 발견했는가 (한 번만) */
-    spotted: boolean;
-    tattled: boolean;
-    /** 전을 받아 먹음 */
-    /** 나눠 준 전 종류 */
-    line: string;
-  };
+
   /** 콤보: 현재 연속 수, 마지막으로 다 먹은 뒤 경과, 최고 */
   combo: { n: number; since: number; best: number };
   /** 미션 줄: queue[0]이 지금 미션, progress는 그 미션 진행도 */
@@ -318,7 +292,6 @@ export function createSim(): Sim {
       lineLevel: 0,
       lineCooldown: 0,
     },
-    oppa: { phase: 'wait', at: -1, x: -20, dir: 1, t: 0, stepT: 0, speed: 36, pauseX: NaN, spotted: false, tattled: false, line: '' },
     combo: { n: 0, since: 99, best: 0 },
     missions: { queue: [], progress: 0, cleared: 0, bonus: 0, next: 1 },
     lastMission: null,
@@ -582,9 +555,8 @@ function stepMom(sim: Sim, dt: number, rng: Rng, events: SimEvent[]) {
     if (sim.suspicion >= SUSPICION.MAX) {
       startSuspect(sim, events);
     } else {
-      // 오빠가 예고·지나가는 동안, 리필 타임 동안은 행동을 미룬다 (이벤트가 겹치지 않게)
-      const oppaBusy = sim.oppa.phase === 'warn' || sim.oppa.phase === 'walk' || sim.oppa.phase === 'pause' || sim.oppa.phase === 'spot' || sim.oppa.phase === 'point';
-      if (!oppaBusy && sim.refillTime.phase !== 'on') m.nextActIn -= dt;
+      // 리필 타임 동안은 행동을 미룬다 (이벤트가 겹치지 않게)
+      if (sim.refillTime.phase !== 'on') m.nextActIn -= dt;
       if (m.nextActIn <= 0) startAct(sim, pickAct(sim, rng), rng, events);
     }
   } else if (m.t >= m.duration) {
@@ -806,105 +778,6 @@ function checkLook(sim: Sim, events: SimEvent[]) {
   k.headDown = false;
 }
 
-// ───────── 오빠 ─────────
-
-
-function oppaBeginWalk(sim: Sim, rng: Rng, events: SimEvent[]) {
-  const o = sim.oppa;
-  o.x = o.dir > 0 ? -14 : WORLD.WIDTH + 14;
-  o.t = 0;
-  o.stepT = 0;
-  o.speed = (WORLD.WIDTH + 28) / lerp(OPPA.WALK_TIME[0], OPPA.WALK_TIME[1], rng());
-  o.pauseX = rng() < OPPA.PAUSE_CHANCE ? lerp(30, WORLD.WIDTH - 30, rng()) : NaN;
-  o.phase = 'walk';
-  events.push('oppaEnter');
-}
-
-function stepOppa(sim: Sim, dt: number, rng: Rng, events: SimEvent[]) {
-  const o = sim.oppa;
-  const m = sim.mom;
-  if (o.phase === 'wait' && o.at < 0) o.at = lerp(OPPA.AT_MIN, OPPA.AT_MAX, rng()) * GAME.DURATION;
-  if (o.phase === 'none' || o.phase === 'done') return;
-  if (o.phase === 'wait') {
-    // 엄마가 전만 부치고 있을 때 예고 시작 (감시·리필 타임과 겹치지 않게)
-    if (sim.elapsed >= o.at && m.state === 'cook' && sim.refillTime.phase !== 'on' && !isMomAway(sim)) {
-      o.dir = rng() < 0.5 ? 1 : -1;
-      o.phase = 'warn';
-      o.t = 0;
-      m.nextActIn = Math.max(m.nextActIn, 1);
-      events.push('oppaWarn');
-    }
-    return;
-  }
-  o.t += dt;
-  if (o.phase === 'warn') {
-    o.stepT += dt;
-    if (o.stepT >= OPPA.STEP_EVERY * 1.6) {
-      o.stepT = 0;
-      events.push('step');
-    }
-    if (o.t >= OPPA.WARN) oppaBeginWalk(sim, rng, events);
-    return;
-  }
-  if (o.phase === 'walk' || o.phase === 'pause') {
-    if (o.phase === 'walk') {
-      o.x += o.dir * o.speed * dt;
-      o.stepT += dt;
-      if (o.stepT >= OPPA.STEP_EVERY) {
-        o.stepT -= OPPA.STEP_EVERY;
-        events.push('step');
-      }
-      if (!Number.isNaN(o.pauseX) && (o.dir > 0 ? o.x >= o.pauseX : o.x <= o.pauseX)) {
-        o.pauseX = NaN;
-        o.phase = 'pause';
-        o.t = 0;
-      }
-    } else if (o.t >= OPPA.PAUSE_TIME) {
-      o.phase = 'walk';
-      o.t = 0;
-    }
-    // 실제로 보았을 때만: 화면 안, 앞쪽(또는 바로 옆) SIGHT 안에서 먹고 있음
-    const dx = sim.kid.x - o.x;
-    const onScreen = o.x > 4 && o.x < WORLD.WIDTH - 4;
-    const ahead = dx * o.dir > -8 && Math.abs(dx) <= OPPA.SIGHT;
-    if (!o.spotted && onScreen && ahead && isEating(sim) && !isFever(sim)) {
-      o.spotted = true;
-      o.phase = 'spot';
-      o.t = 0;
-      o.line = OPPA.SPOT_LINE;
-      events.push('oppaSpot');
-    }
-    if ((o.dir > 0 && o.x > WORLD.WIDTH + 16) || (o.dir < 0 && o.x < -16)) o.phase = 'done';
-    return;
-  }
-  if (o.phase === 'spot') {
-    const reactTime = OPPA.REACT;
-    if (o.t >= reactTime) {
-      if (isEating(sim) && !isFever(sim)) {
-        o.tattled = true;
-        o.phase = 'point';
-        o.t = 0;
-        o.line = OPPA.LINE;
-        breakRun(sim);
-        events.push('tattle');
-        if (m.state === 'cook' || m.state === 'glance') setMom(sim, 'react', OPPA.MOM_REACT);
-        addSuspicion(sim, SUSPICION.OPPA_TATTLE);
-      } else {
-        o.phase = 'walk';
-        o.t = 0;
-        o.line = OPPA.MISS_LINE;
-        events.push('oppaMiss');
-      }
-    }
-    return;
-  }
-  if (o.phase === 'point' && o.t >= OPPA.POINT_TIME) {
-    o.phase = 'walk';
-    o.t = 0;
-    o.line = '';
-  }
-}
-
 // ───────── 아이 ─────────
 
 /** 손이 닿는 범위 안에서 가장 가까운, 아직 남아 있는 전 */
@@ -936,7 +809,8 @@ function stepKid(sim: Sim, dt: number, input: FrameInput, events: SimEvent[]) {
   }
 
   const prevX = k.x;
-  const dir = canAct ? Math.sign(input.dir) : 0;
+  // 먹는 동안(집기·씹기·삼키기)은 제자리: 움직이다 걸리는 헷갈림이 없게
+  const dir = canAct && k.eat === 'idle' && !input.eat ? Math.sign(input.dir) : 0;
   k.x = clamp(k.x + dir * KID.SPEED * dt, KID.MIN_X, KID.MAX_X);
   k.moving = Math.abs(k.x - prevX) > 1e-6;
   k.headDown = canAct && input.eat;
@@ -1122,8 +996,6 @@ function stepFever(sim: Sim, dt: number, events: SimEvent[]) {
     f.t = 0;
     setMom(sim, 'away', 999);
     sim.mom.line = '';
-    // 지나가던 오빠는 고자질하지 않고 지나간다
-    if (sim.oppa.phase === 'spot' || sim.oppa.phase === 'point') sim.oppa.phase = 'walk';
     events.push('feverStart');
   }
 }
@@ -1186,7 +1058,6 @@ export function stepSim(sim: Sim, rawDt: number, input: FrameInput, rng: Rng = M
       }
       stepSounds(sim, dt, events);
       if (!sim.gameOver) stepFever(sim, dt, events);
-      if (!isMomAway(sim) || sim.oppa.phase === 'walk' || sim.oppa.phase === 'pause') stepOppa(sim, dt, rng, events);
       if (!sim.gameOver && !isMomAway(sim)) stepRefillTime(sim, dt, events);
       if (!sim.gameOver) {
         if (isMomAway(sim)) {

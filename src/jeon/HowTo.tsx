@@ -1,9 +1,9 @@
 // 게임 방법 — 연날리기처럼 한 장씩 넘기며 '움직이는 그림'으로만 설명한다 (직접 해 보는 연습 없음).
-// 그림은 실제 게임 화면을 그대로 쓴다: 장마다 정해 둔 대본(내 캐릭터 입력·엄마/오빠 행동)대로
+// 그림은 실제 게임 화면을 그대로 쓴다: 장마다 정해 둔 대본(내 캐릭터 입력·엄마 행동)대로
 // 작은 게임을 돌려 그 장면만 반복해서 보여 준다.
 
 import { useEffect, useRef, useState } from 'react';
-import { FEVER, FRESH, GAME, GOAL, MISSION, OPPA, REFILL_TIME, SCORE, SUSPICION, missionBonus } from './constants';
+import { FEVER, FRESH, GAME, GOAL, REFILL_TIME, SCORE, SUSPICION, missionBonus } from './constants';
 import { createSim, forceAct, stepSim, type FrameInput, type Sim } from './logic';
 import { Renderer, sceneLayout } from './render';
 import { jeonIconUrl } from './sprites';
@@ -54,7 +54,7 @@ const PAGES: Page[] = [
   {
     title: '③ 의심도',
     lead: '먹으면 상승, 쉬면 감소!',
-    items: [`${SUSPICION.MAX}이 되면 5초간 집중 감시!`, '30초 후에는 의심도가 숨겨져요. 엄마 표정을 살펴요.'],
+    items: [`${SUSPICION.MAX}이 되면 5초간 집중 감시!`, '30초 후에는 의심도가 숨겨져요\n엄마 표정을 살펴요'],
     warn: '집중 감시 중 먹으면 탈락해요.',
     loop: 7,
     setup: (s) => (s.kid.x = 64),
@@ -63,7 +63,7 @@ const PAGES: Page[] = [
   },
   {
     title: '④ 물음표 쪽을 조심!',
-    lead: '?가 뜬 쪽부터 훑어보고 그쪽을 지켜봐요',
+    lead: '물음표가 뜬 쪽부터 훑어보고 그쪽을 지켜봐요',
     items: ['반대쪽으로 피하거나 손을 떼요.', `들키면 5초간 꼼짝 마! (의심도 +${SUSPICION.FOCUS_CAUGHT})`],
     loop: 9,
     setup: (s) => (s.kid.x = 72),
@@ -73,20 +73,7 @@ const PAGES: Page[] = [
     },
   },
   {
-    title: '⑤ 오빠 조심!',
-    lead: '오빠가 오면 먹기 멈추기!',
-    items: [`들키면 ${OPPA.REACT}초 안에 손을 떼요.`, `고자질하면 의심도 +${SUSPICION.OPPA_TATTLE}`],
-    loop: 8.5,
-    setup: (s) => {
-      s.kid.x = 60;
-      s.oppa.phase = 'wait';
-      s.oppa.at = s.elapsed + 0.3;
-      s.oppa.dir = 1;
-    },
-    script: () => ({ eat: true }),
-  },
-  {
-    title: '⑥ 갓 부친 전',
+    title: '⑤ 갓 부친 전',
     lead: '30초 후 김 나는 갓 부친 전 등장!',
     items: [`일반 전 ${SCORE.NORMAL}점, 갓 부친 전 ${SCORE.HOT}점`, `${FRESH.COOL_TIME}초 지나면 식어서 일반 전이 돼요.`],
     loop: 7,
@@ -98,7 +85,7 @@ const PAGES: Page[] = [
     script: (_s, t) => ({ eat: t > 3 && t < 6.6 }),
   },
   {
-    title: '⑦ 피버 타임',
+    title: '⑥ 피버 타임',
     lead: `마지막 ${FEVER.AT_LEFT}초, 마음껏 먹기!`,
     items: ['엄마도 없고 먹는 속도도 빨라져요.'],
     loop: 7,
@@ -109,9 +96,9 @@ const PAGES: Page[] = [
     script: (_s, t) => ({ eat: t > 2.2, dir: t > 4.5 && t < 5 ? 1 : 0 }),
   },
   {
-    title: '⑧ 미션 · 성공 조건',
-    lead: '의심도 아래 미션 전을 차례대로 먹어요!',
-    items: [`깰 때마다 다음 미션이 나오고 보너스가 커져요 (+${MISSION.FIRST} → +${MISSION.FIRST + MISSION.STEP} → … 최대 +${MISSION.MAX})`, `${GAME.DURATION}초 안에 전 ${GOAL.MIN_EAT}개 이상 먹으면 성공!`],
+    title: '⑦ 미션 · 성공 조건',
+    lead: '위쪽 미션 전을 차례대로 먹어요!',
+    items: ['깰 때마다 다음 미션이 나오고 보너스가 커져요.', `${GAME.DURATION}초 안에 전 ${GOAL.MIN_EAT}개 이상 먹으면 성공!`],
     loop: 5.5,
     setup: (s) => (s.kid.x = 76),
     script: (_s, t) => ({ eat: t > 0.3 && t < 5.2 }),
@@ -123,7 +110,6 @@ const PAGES: Page[] = [
 function Scene({ page }: { page: Page }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [cue, setCue] = useState<Cue>({});
-  const [line, setLine] = useState<{ mom: string; oppa: string; mx: number; my: number; ox: number; oy: number }>({ mom: '', oppa: '', mx: 0, my: 0, ox: 0, oy: 0 });
   const [susp, setSusp] = useState(0);
 
   useEffect(() => {
@@ -147,7 +133,6 @@ function Scene({ page }: { page: Page }) {
       sim = Object.assign(createSim(), { phase: 'play' as const });
       sim.elapsed = 8;
       sim.missions.queue = [];
-      sim.oppa.phase = 'done';
       sim.refillTime.phase = 'done';
       sim.mom.nextActIn = 999;
       page.setup?.(sim);
@@ -179,17 +164,6 @@ function Scene({ page }: { page: Page }) {
         lastUi = now;
         setCue(c);
         setSusp(Math.round(sim.suspicion));
-        const m = r.momHeadFrac(sim);
-        const o = r.oppaFrac(sim);
-        const y = (f: number) => (f * H - top) / (H - top);
-        setLine({
-          mom: sim.mom.away < 0.9 ? sim.mom.line : '',
-          oppa: sim.oppa.phase === 'spot' || sim.oppa.phase === 'point' ? sim.oppa.line : sim.oppa.phase === 'warn' ? OPPA.WARN_LINE : '',
-          mx: m.x,
-          my: y(m.y),
-          ox: Math.min(0.8, Math.max(0.2, o.x)),
-          oy: y(o.y),
-        });
       }
     };
     raf = requestAnimationFrame(frame);
@@ -201,16 +175,6 @@ function Scene({ page }: { page: Page }) {
       <div className="howto-view">
         <div className="howto-frame">
         <canvas ref={ref} className="howto-canvas" />
-        {line.mom && (
-          <span className="howto-say" style={{ left: `${line.mx * 100}%`, top: `${line.my * 100}%` }}>
-            {line.mom}
-          </span>
-        )}
-        {line.oppa && (
-          <span className="howto-say howto-say--oppa" style={{ left: `${line.ox * 100}%`, top: `${line.oy * 100}%` }}>
-            {line.oppa}
-          </span>
-        )}
         {page.gauge && (
           <div className="howto-gauge">
             <span>의심</span>
@@ -220,11 +184,15 @@ function Scene({ page }: { page: Page }) {
           </div>
         )}
         </div>
-      </div>
-      <div className="howto-pad">
-        <span className={cue.dir === -1 ? 'is-on' : ''}>◀</span>
-        <span className={`howto-pad__eat${cue.eat ? ' is-on' : ''}`}>{cue.eat ? '꾹!' : '먹기'}</span>
-        <span className={cue.dir === 1 ? 'is-on' : ''}>▶</span>
+        {/* 조작 예시: 게임 예시 화면(그림 상자) 안 아래쪽에 — 실제 버튼처럼 보이지 않게 평평하게 */}
+        <div className="howto-padbox">
+          <span className="howto-padbox__label">조작</span>
+          <div className="howto-pad">
+            <span className={cue.dir === -1 ? 'is-on' : ''}>◀</span>
+            <span className={`howto-pad__eat${cue.eat ? ' is-on' : ''}`}>{cue.eat ? '꾹!' : '먹기'}</span>
+            <span className={cue.dir === 1 ? 'is-on' : ''}>▶</span>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -243,7 +211,7 @@ function MissionDemo() {
   const p = step % 3;
   const list = [0, 1, 2].map((i) => ({ type: DEMO[(k + i) % DEMO.length], no: k + i + 1 }));
   return (
-    <div className="jeon-missions howto-missions">
+    <div className="jeon-notice jeon-mission howto-missions">
       {list.map((m, i) => (
         <span key={m.no} className={`jeon-mq${i === 0 ? ' is-now' : ''}`}>
           <img className="jeon-ico" src={jeonIconUrl(m.type)} alt="" />
@@ -282,8 +250,28 @@ export default function HowTo({ onClose, onStart }: { onClose: () => void; onSta
   const [i, setI] = useState(0);
   const page = PAGES[i];
   const last = i === PAGES.length - 1;
+  // 그림 높이는 쪽과 상관없이 화면(게임 영역) 높이로만 정한다 → 모든 쪽이 같은 크기, 작은 화면에서도 버튼까지 다 보이게
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [frameH, setFrameH] = useState(168);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const fit = () => {
+      const card = el.querySelector('.howto-card') as HTMLElement | null;
+      const frame = el.querySelector('.howto-frame') as HTMLElement | null;
+      if (!card || !frame) return;
+      const cs = getComputedStyle(el);
+      const room = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const rest = card.scrollHeight - frame.offsetHeight + (card.querySelector('.tut-body') as HTMLElement).scrollHeight - (card.querySelector('.tut-body') as HTMLElement).clientHeight;
+      setFrameH(Math.max(90, Math.min(168, Math.floor(room - rest - 12))));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="overlay tut-overlay" role="dialog" aria-modal="true" aria-label="게임 방법">
+    <div ref={boxRef} className="overlay tut-overlay" role="dialog" aria-modal="true" aria-label="게임 방법" style={{ ['--howto-frame' as string]: `${frameH}px` }}>
       <div className="v-card tut-card howto-card">
         <div className="tut-body">
           <button type="button" className="tut-close" aria-label="게임 방법 닫기" onClick={onClose}>
@@ -293,16 +281,15 @@ export default function HowTo({ onClose, onStart }: { onClose: () => void; onSta
           <p className="card-eyebrow">게임 방법</p>
           <h2 className="card-title tut-title">{page.title}</h2>
           <Scene key={i} page={page} />
-          {page.icons && <Icons kind={page.icons} />}
-          <p className="tut-lead">{page.lead}</p>
-          {(page.items || page.warn) && (
-            <ul className="tut-lines">
-              {page.items?.map((l) => (
-                <li key={l}>{l}</li>
-              ))}
-              {page.warn && <li className="howto-warn">{page.warn}</li>}
-            </ul>
-          )}
+          {/* 쪽마다 내용이 달라도 상자·글자·버튼 위치가 그대로이게: 칸 높이를 모두 고정 */}
+          <div className="howto-slot howto-slot--icons">{page.icons && <Icons kind={page.icons} />}</div>
+          <p className="tut-lead howto-slot howto-slot--lead">{page.lead}</p>
+          <ul className="tut-lines howto-slot howto-slot--lines">
+            {page.items?.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+            {page.warn && <li className="howto-warn">{page.warn}</li>}
+          </ul>
         </div>
         <div className="card-actions card-actions--row tut-actions">
           <button type="button" className="v-btn" onClick={() => (i === 0 ? onClose() : setI(i - 1))}>

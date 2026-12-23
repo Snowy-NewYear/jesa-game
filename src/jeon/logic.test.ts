@@ -14,7 +14,6 @@ import {
   missionBonus,
   MOM,
   MOM_LINES,
-  OPPA,
   QUICK,
   REFILL_TIME,
   SUSPECT,
@@ -67,7 +66,6 @@ function toPlay(): Sim {
   startGame(sim, () => 0);
   run(sim, COUNTDOWN_DURATION + DT);
   expect(sim.phase).toBe('play');
-  sim.oppa.phase = 'none';
   sim.mom.nextActIn = 999;
   return sim;
 }
@@ -303,59 +301,34 @@ describe('엄마의 행동', () => {
   });
 });
 
-describe('오빠', () => {
-  function oppaSim() {
+describe('오빠 없음 · 먹는 동안 제자리', () => {
+  it('오빠 이벤트는 없다 (한 판 내내 오빠 관련 이벤트가 나오지 않음)', () => {
+    const sim = createSim();
+    const rng = seededRng(3);
+    startGame(sim, rng);
+    const ev = run(sim, GAME.DURATION + 5, () => idle, rng);
+    expect(ev.some((e) => String(e).startsWith('oppa') || e === ('tattle' as SimEvent))).toBe(false);
+    expect('oppa' in sim).toBe(false);
+  });
+
+  it('집기·씹기·삼키기 동안은 ◀▶를 눌러도 움직이지 않는다', () => {
     const sim = toPlay();
-    sim.oppa.phase = 'wait';
-    sim.oppa.at = 0;
-    return sim;
-  }
-
-  it('등장 2~3초 전에 예고가 있고, 그 뒤에 걸어 들어온다', () => {
-    const sim = oppaSim();
-    const ev = run(sim, 0.1);
-    expect(ev).toContain('oppaWarn');
-    const ev2 = run(sim, OPPA.WARN - 0.2);
-    expect(ev2).not.toContain('oppaEnter');
-    const ev3 = run(sim, 0.4);
-    expect(ev3).toContain('oppaEnter');
-  });
-
-  it('먹는 걸 실제로 봐야 발견하고, 반응 시간 안에 멈추면 고자질하지 않는다', () => {
-    const sim = oppaSim();
-    run(sim, OPPA.WARN + 0.1);
-    // 아이를 오빠 앞쪽에 둔다
-    sim.oppa.x = sim.oppa.dir > 0 ? 30 : 82;
-    sim.oppa.pauseX = NaN;
-    sim.kid.x = sim.oppa.x + sim.oppa.dir * 14;
-    // 먹지 않으면 발견하지 않는다
-    expect(run(sim, 0.3)).not.toContain('oppaSpot');
-    const ev = run(sim, 0.4, () => hold);
-    expect(ev).toContain('oppaSpot');
-    expect(sim.oppa.phase).toBe('spot');
-    const ev2 = run(sim, OPPA.REACT + 1.5);
-    expect(ev2).not.toContain('tattle');
-    expect(ev2).toContain('oppaMiss');
-  });
-
-  it('계속 먹으면 반응 시간 뒤 고자질 (+25, 그것만으로 탈락하지는 않음)', () => {
-    const sim = oppaSim();
-    run(sim, OPPA.WARN + 0.1);
-    sim.oppa.x = sim.oppa.dir > 0 ? 30 : 82;
-    sim.oppa.pauseX = NaN;
-    sim.kid.x = sim.oppa.x + sim.oppa.dir * 14;
-    sim.suspicion = 40;
-    const before = sim.eaten;
-    const ev = run(sim, OPPA.REACT + 0.6, () => hold);
-    expect(ev).toContain('oppaSpot');
-    expect(ev).toContain('tattle');
-    expect(sim.gameOver).toBe(false);
-    expect(sim.eaten).toBeGreaterThanOrEqual(before);
-  });
-
-  it('오빠는 고자질만 한다 (전 나눠주기 없음)', () => {
-    const sim = toPlay();
-    expect('bribed' in sim.oppa).toBe(false);
+    sim.mom.nextActIn = 999;
+    standAt(sim, 2);
+    const x = sim.kid.x;
+    // 집는 중
+    run(sim, 0.15, () => ({ eat: true, dir: 1 }));
+    expect(sim.kid.eat).toBe('reach');
+    expect(sim.kid.x).toBe(x);
+    // 씹는 중 (버튼을 떼도 입에 든 동안은 제자리)
+    run(sim, 0.3, () => ({ eat: true, dir: 1 }));
+    expect(sim.kid.eat).toBe('chew');
+    run(sim, 0.5, () => ({ eat: false, dir: -1 }));
+    expect(sim.kid.x).toBe(x);
+    // 다 먹고 나면 다시 움직인다
+    run(sim, 1, () => idle);
+    run(sim, 0.3, () => ({ eat: false, dir: 1 }));
+    expect(sim.kid.x).toBeGreaterThan(x);
   });
 });
 
@@ -510,8 +483,7 @@ describe('리필 타임', () => {
       const rng = seededRng(seed);
       startGame(sim, rng);
       run(sim, COUNTDOWN_DURATION + DT, () => idle, rng);
-      sim.oppa.phase = 'none';
-      for (let i = 0; i < 50 * 60 && !sim.gameOver && sim.phase === 'play'; i++) {
+          for (let i = 0; i < 50 * 60 && !sim.gameOver && sim.phase === 'play'; i++) {
         const before = sim.mom.sightT;
         const ev = stepSim(sim, DT, { eat: rng() < 0.7, dir: rng() < 0.1 ? (rng() < 0.5 ? -1 : 1) : 0 }, rng);
         if (ev.includes('caught')) {

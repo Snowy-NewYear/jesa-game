@@ -4,7 +4,7 @@ import { setVibrationEnabled, vibrate } from '../kite/haptics';
 import { loadSettings, saveSettings, type KiteSettings } from '../kite/storage';
 import SettingsPanel, { ExitButton, GearButton, LeaveConfirm, Medal } from '../kite/ui/SettingsPanel';
 import { jeonAudio } from './audio';
-import { COUNTDOWN_DURATION, GAME, GOAL, JEON_TYPES, MOM_LINES, OPPA, REFILL_TIME, SUSPECT, SUSPICION, VIBRATION, type MissionDef } from './constants';
+import { COUNTDOWN_DURATION, GAME, GOAL, JEON_TYPES, SUSPECT, SUSPICION, VIBRATION, type MissionDef } from './constants';
 import HowTo from './HowTo';
 import {
   createSim,
@@ -18,7 +18,6 @@ import {
   stepSim,
   type Cause,
   type MomState,
-  type OppaPhase,
   type Phase,
   type Sim,
   type SimEvent,
@@ -44,18 +43,13 @@ interface Hud {
   gaugeHidden: boolean;
   countdown: number;
   momState: MomState;
-  momLine: string;
   /** 엄마 상태가 시작된 뒤 지난 시간·길이 (감시 남은 초) */
   momT: number;
   momDur: number;
   clock: number;
   stun: number;
-  oppa: OppaPhase;
-  oppaLine: string;
-  momX: number;
-  momY: number;
-  oppaX: number;
-  oppaY: number;
+  /** 먹는 중(집기~삼키기): 이동 버튼 잠김 */
+  eating: boolean;
   kidX: number;
   kidY: number;
   eaten: number;
@@ -72,17 +66,11 @@ const EMPTY_HUD: Hud = {
   gaugeHidden: false,
   countdown: 3,
   momState: 'cook',
-  momLine: '',
   momT: 0,
   momDur: 0,
   clock: 0,
   stun: 0,
-  oppa: 'wait',
-  oppaLine: '',
-  momX: 0.5,
-  momY: 0.05,
-  oppaX: 0.5,
-  oppaY: 0.6,
+  eating: false,
   kidX: 0.5,
   kidY: 0.8,
   eaten: 0,
@@ -102,13 +90,23 @@ export function darkness(suspicion: number, watching: boolean): number {
 }
 
 /**
- * 미션 줄 (의심도 아래): 전 그림 × 개수로만. 맨 앞이 지금 미션(진행도·보너스), 뒤는 다음에 올 미션.
+ * 미션 카드 (위쪽 안내 팝업 자리): 전 그림 × 개수로만. 맨 앞이 지금 미션(진행도·보너스), 뒤는 다음에 올 미션.
  * 맨 앞을 깨면 다음 미션이 앞으로 오고 끝에 새 미션이 붙는다.
  */
-function MissionRow({ list, progress }: { list: MissionDef[]; progress: number }) {
+function MissionCard({ list, progress, done }: { list: MissionDef[]; progress: number; done: { id: number; mission: MissionDef } | null }) {
+  const now = list[0];
+  // 방금 깬 미션은 카드 안에서 초록색으로 바뀌었다가 접히며 사라지고, 다음 미션이 그 자리로 온다
+  const shown = done ? list.filter((m) => m.no !== done.mission.no) : list;
   return (
-    <div className="jeon-missions" aria-label={list.length ? `미션: ${JEON_TYPES[list[0].type].name} ${progress}/${list[0].target}` : ''}>
-      {list.map((m, i) => (
+    <div className="jeon-notice jeon-mission" aria-label={`미션: ${JEON_TYPES[now.type].name} ${progress}/${now.target}, 보너스 ${now.bonus}점`}>
+      {done && (
+        <span key={`d${done.id}`} className="jeon-mq is-done">
+          <img className="jeon-ico" src={jeonIconUrl(done.mission.type)} alt="" />
+          <b>✓</b>
+          <em>+{done.mission.bonus}</em>
+        </span>
+      )}
+      {shown.map((m, i) => (
         <span key={m.no} className={`jeon-mq${i === 0 ? ' is-now' : ''}`}>
           <img className="jeon-ico" src={jeonIconUrl(m.type)} alt="" />
           {i === 0 ? (
@@ -144,6 +142,7 @@ type HoldKey = 'eat' | 'left' | 'right';
 
 export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository }: JeonGameProps) {
   const stageRef = useRef<HTMLDivElement>(null);
+  const padRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef(createSim());
   const rendererRef = useRef<Renderer | null>(null);
@@ -162,6 +161,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const [rank, setRank] = useState<RankInfo | 'loading' | null>(null);
   const [held, setHeld] = useState<Record<HoldKey, boolean>>({ eat: false, left: false, right: false });
   const [popups, setPopups] = useState<{ id: number; x: number; y: number; text: string; sub?: string; kind: 'score' | 'success' | 'penalty' | 'hot' | 'combo' | 'mission' }[]>([]);
+  const [missionFlash, setMissionFlash] = useState<{ id: number; mission: MissionDef } | null>(null);
   const [notice, setNoticeState] = useState<{ text: string; prio: number; tone: 'info' | 'warn' | 'fever' } | null>(null);
   const noticeRef = useRef<{ text: string; prio: number; until: number; lastText: string; lastAt: number }>({ text: '', prio: 0, until: 0, lastText: '', lastAt: -99 });
   const [settings, setSettings] = useState<KiteSettings>(() => loadSettings());
@@ -344,7 +344,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         case 'start':
           jeonAudio.play('start');
           jeonAudio.setPlaying(true);
-          notify(`전 ${GOAL.MIN_EAT}개 이상 먹기!`, 1, 1800);
           break;
         case 'clockTick':
           jeonAudio.play('clock');
@@ -383,9 +382,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           vibrate(VIBRATION.SUCCESS);
           pop('휴~', 'success');
           break;
-        case 'fake':
-          pop('…?', 'success', r ? r.momHeadFrac(sim) : undefined);
-          break;
         case 'whistle':
           jeonAudio.play('whistle');
           break;
@@ -421,25 +417,13 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           notify(n > 0 ? `갓 부친 전 +${n}개!` : '갓 부친 전 등장!', 2, 2000);
           break;
         }
-        case 'oppaWarn':
-          notify(sim.oppa.dir > 0 ? `◀ ${OPPA.WARN_LINE}` : `${OPPA.WARN_LINE} ▶`, 3, OPPA.WARN * 1000, 'warn');
-          break;
-        case 'oppaEnter':
-          break;
-        case 'step':
-          jeonAudio.play('step');
-          break;
-        case 'oppaSpot':
-          jeonAudio.play('warn');
-          vibrate(VIBRATION.FOCUS);
-          break;
-        case 'tattle':
-          jeonAudio.play('tattle');
-          pop(sim.gaugeHidden ? '고자질!' : `고자질! +${SUSPICION.OPPA_TATTLE}`, 'penalty', kidAbove(0.15));
-          break;
         case 'missionDone':
           jeonAudio.play('mission');
-          if (sim.lastMission) pop(`미션 클리어! +${sim.lastMission.bonus}`, 'mission', kidAbove(0.12));
+          if (sim.lastMission) {
+            const id = ++popupId.current;
+            setMissionFlash({ id, mission: sim.lastMission });
+            later(() => setMissionFlash((f) => (f?.id === id ? null : f)), 1200);
+          }
           break;
         case 'doorbell':
           jeonAudio.play('doorbell');
@@ -519,8 +503,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
       if (sim.phase !== prevPhase) setPhase(sim.phase);
       if (now - lastHud >= HUD_INTERVAL_MS || sim.phase !== prevPhase) {
         lastHud = now;
-        const mom = r?.momHeadFrac(sim) ?? { x: 0.5, y: 0.05 };
-        const oppa = r?.oppaFrac(sim) ?? { x: 0.5, y: 0.6 };
         const kid = r?.kidFrac(sim) ?? { x: 0.5, y: 0.8 };
         setHud({
           timeLeft: GAME.DURATION - sim.elapsed,
@@ -529,17 +511,11 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
           gaugeHidden: sim.gaugeHidden,
           countdown: Math.max(1, Math.ceil((COUNTDOWN_DURATION - sim.phaseTime) / (COUNTDOWN_DURATION / 3))),
           momState: sim.mom.state,
-          momLine: sim.mom.line,
           momT: sim.mom.t,
           momDur: sim.mom.duration,
           clock: sim.clock,
           stun: sim.kid.stun,
-          oppa: sim.oppa.phase,
-          oppaLine: sim.oppa.line,
-          momX: mom.x,
-          momY: mom.y,
-          oppaX: oppa.x,
-          oppaY: oppa.y,
+          eating: sim.kid.eat !== 'idle',
           kidX: kid.x,
           kidY: kid.y,
           eaten: sim.eaten,
@@ -589,6 +565,31 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
     pointersRef.current[key].delete(e.pointerId);
     syncHeld();
   };
+  // 꾹 누르기 버튼: iOS에서 길게 누르면 뜨는 돋보기(확대)·글자 선택·메뉴를 막는다.
+  // React의 터치 핸들러는 passive라 preventDefault가 안 먹어서 직접 붙인다 (pointer 이벤트는 그대로 온다)
+  useEffect(() => {
+    const el = padRef.current;
+    if (!el) return;
+    const stop = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener('touchstart', stop, { passive: false });
+    el.addEventListener('touchmove', stop, { passive: false });
+    el.addEventListener('touchend', stop, { passive: false });
+    el.addEventListener('contextmenu', stop);
+    el.addEventListener('selectstart', stop);
+    const noGesture = (e: Event) => e.preventDefault();
+    document.addEventListener('gesturestart', noGesture);
+    return () => {
+      el.removeEventListener('touchstart', stop);
+      el.removeEventListener('touchmove', stop);
+      el.removeEventListener('touchend', stop);
+      el.removeEventListener('contextmenu', stop);
+      el.removeEventListener('selectstart', stop);
+      document.removeEventListener('gesturestart', noGesture);
+    };
+  }, []);
+
   const holdProps = (key: HoldKey) => ({
     onPointerDown: onHoldDown(key),
     onPointerUp: onHoldEnd(key),
@@ -646,32 +647,11 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
   const susp = Math.round(hud.suspicion);
   const gaugeColor = susp < SUSPICION.GREEN_BELOW ? 'green' : susp < SUSPICION.YELLOW_BELOW ? 'yellow' : 'red';
   const showGauge = phase === 'countdown' || phase === 'play' || phase === 'end';
-  const goalDone = hud.eaten >= GOAL.MIN_EAT;
-  const oppaTalking = playing && hud.oppaLine && (hud.oppa === 'spot' || hud.oppa === 'point' || (hud.oppa === 'walk' && hud.oppaLine === OPPA.MISS_LINE));
   const dark = playing && !hud.fever ? darkness(hud.suspicion, watching) : 0;
-  const angry = (playing || phase === 'end') && hud.momState === 'angry';
   const suspecting = playing && (hud.momState === 'suspectTurn' || hud.momState === 'suspectWatch');
   /** 집중 감시 남은 초 (5 → 1) */
   const watchLeft = hud.momState === 'suspectTurn' ? SUSPECT.WATCH : Math.max(1, Math.ceil(hud.momDur - hud.momT));
   const busted = (phase === 'end' || phase === 'result') && outcome?.lastCause?.kind === 'caught';
-  // 목표 달성: 잠깐 '목표 달성!' → 작은 체크
-  if (goalDone && goalAtRef.current === null) goalAtRef.current = hud.clock;
-  if (!goalDone) goalAtRef.current = null;
-  const goalCheck = goalDone && goalAtRef.current !== null && hud.clock - goalAtRef.current > 2;
-  // 엄마 말풍선 색: 의심 단계에 따라
-  const lineTone =
-    hud.momLine === SUSPECT.LINE || hud.momLine === SUSPECT.BUSTED_LINE || angry
-      ? ' is-angry'
-      : hud.momLine === MOM_LINES.HIGH_LINE
-        ? ' is-orange'
-        : hud.momLine === MOM_LINES.MID_LINE
-          ? ' is-question'
-          : hud.momLine === REFILL_TIME.LINE
-            ? ' is-proud'
-            : '';
-  // 평상시: 엄마가 콧노래 ♪~ (가끔)
-  const humming = playing && !hud.fever && !hud.momLine && hud.momState === 'cook' && hud.suspicion < MOM_LINES.MID && hud.clock % 7 < 2;
-
   // 위쪽 막대의 남은 시간·점수는 실제 게임이 시작된 뒤에만 (시작 화면·게임 방법·카운트다운·결과 창에서는 숨김)
   const showScores = phase === 'play' || phase === 'end';
   /** 오른쪽 위 [나가기]: 게임 중이면 멈추고 한 번 묻고, 아니면 바로 마을로 */
@@ -717,12 +697,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
               {hud.gaugeHidden ? <span className="jeon-gauge__mystery">???</span> : <div className={`jeon-gauge__fill is-${gaugeColor}`} style={{ width: `${susp}%` }} />}
             </div>
           </div>
-          <div className="jeon-subhud">
-            <span className={`jeon-chip-goal${goalDone ? ' is-done' : ''}${goalCheck ? ' is-check' : ''}`} aria-label={goalDone ? '목표 달성' : `목표 ${hud.eaten}/${GOAL.MIN_EAT}`}>
-              {goalCheck ? '✓' : goalDone ? '목표 달성!' : `목표 ${hud.eaten}/${GOAL.MIN_EAT}`}
-            </span>
-            <MissionRow list={hud.missions} progress={hud.missionProgress} />
-          </div>
         </div>
       )}
 
@@ -736,37 +710,21 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         {/* 집중 감시 중 탈락: 화면 전체가 빨갛게 (일반 발각과 구분) */}
         {busted && <div className="jeon-red is-bust" aria-hidden />}
 
+        {/* 미션: 위쪽 안내 팝업과 같은 디자인·같은 자리 (전 그림 × 개수만) */}
+        {(playing || phase === 'countdown') && hud.missions.length > 0 && (
+          <MissionCard list={hud.missions} progress={hud.missionProgress} done={missionFlash} />
+        )}
+
         {suspecting ? (
-          <div className="jeon-notice is-warn is-watch" role="status">
+          <div className="jeon-notice is-warn is-watch is-below" role="status">
             감시 중! <b>먹지 마!</b> <span className="jeon-watch-sec">{watchLeft}초</span>
           </div>
         ) : (
           notice && (
-            <div className={`jeon-notice is-${notice.tone}`} role="status">
+            <div className={`jeon-notice is-${notice.tone} is-below`} role="status">
               <NoticeText text={notice.text} />
             </div>
           )
-        )}
-
-        {(angry || suspecting) && hud.momX < 0.9 && (
-          <div key={`x${caughtFx}`} className="jeon-bang" style={{ left: `${hud.momX * 100}%`, top: `${hud.momY * 100}%` }} aria-hidden />
-        )}
-
-        {(playing || phase === 'end') && hud.momLine && hud.momX < 0.9 && hud.momState !== 'happy' && (
-          <div className={`jeon-scold${lineTone}${phase === 'end' ? ' is-busted' : ''}`} style={{ left: `${hud.momX * 100}%`, top: `${hud.momY * 100}%` }}>
-            {hud.momLine}
-          </div>
-        )}
-        {humming && hud.momX < 0.9 && (
-          <div className="jeon-scold is-hum" style={{ left: `${hud.momX * 100}%`, top: `${hud.momY * 100}%` }} aria-hidden>
-            ♪~
-          </div>
-        )}
-
-        {oppaTalking && (
-          <div className="jeon-scold jeon-scold--oppa" style={{ left: `${Math.min(80, Math.max(20, hud.oppaX * 100))}%`, top: `${(hud.oppaY - 0.05) * 100}%` }}>
-            {hud.oppaLine}
-          </div>
         )}
 
         {stunned && playing && (
@@ -795,8 +753,6 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
             {outcome.cleared ? (outcome.master ? '몰래 먹기 달인!' : '성공!') : outcome.lastCause?.kind === 'tooFew' ? '목표 미달!' : '딱 걸렸다!'}
           </div>
         )}
-        {/* 달인 엔딩: 엄마가 화난 얼굴로 돌아왔다가 1초 뒤 따뜻하게 한마디 */}
-        {phase === 'end' && outcome?.master && hud.momState === 'happy' && hud.momT > 1 && <div className="jeon-master-say">{MOM_LINES.MASTER_LINE}</div>}
 
         {phase === 'idle' && !howto && !settingsOpen && (
           <div className="overlay">
@@ -835,8 +791,8 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
         )}
       </div>
 
-      <footer className={`kite-controls jeon-controls${controlsLive ? '' : ' is-idle'}`}>
-        <button type="button" className={`v-btn jeon-move${held.left ? ' is-held' : ''}`} aria-label="왼쪽으로 이동 (누르고 있기)" disabled={!controlsLive || stunned} {...holdProps('left')}>
+      <footer ref={padRef} className={`kite-controls jeon-controls${controlsLive ? '' : ' is-idle'}`}>
+        <button type="button" className={`v-btn jeon-move${held.left ? ' is-held' : ''}${hud.eating ? ' is-locked' : ''}`} aria-label="왼쪽으로 이동 (누르고 있기)" disabled={!controlsLive || stunned} {...holdProps('left')}>
           ◀
         </button>
         <div className={`tap-wrap jeon-eat-wrap${held.eat && !stunned ? ' is-pressed' : ''}${controlsLive && !stunned ? '' : ' is-idle'}`}>
@@ -847,7 +803,7 @@ export default function JeonGame({ onReturnToVillage, onGameEnd, statsRepository
             </span>
           </button>
         </div>
-        <button type="button" className={`v-btn jeon-move${held.right ? ' is-held' : ''}`} aria-label="오른쪽으로 이동 (누르고 있기)" disabled={!controlsLive || stunned} {...holdProps('right')}>
+        <button type="button" className={`v-btn jeon-move${held.right ? ' is-held' : ''}${hud.eating ? ' is-locked' : ''}`} aria-label="오른쪽으로 이동 (누르고 있기)" disabled={!controlsLive || stunned} {...holdProps('right')}>
           ▶
         </button>
       </footer>
@@ -891,7 +847,7 @@ function SanjeokIcon() {
   );
 }
 
-/** 안내 띠 글자: 오빠 등장 화살표(◀ ▶)는 크게 */
+/** 안내 띠 글자: 화살표(◀ ▶)는 크게 */
 function NoticeText({ text }: { text: string }) {
   const parts = text.split(/([◀▶])/);
   return (

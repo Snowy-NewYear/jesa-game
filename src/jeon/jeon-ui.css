@@ -457,23 +457,6 @@
   width: auto;
   image-rendering: pixelated;
 }
-.howto-say {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  padding: 2px 7px;
-  border: 2px solid var(--red-deep);
-  border-radius: 8px;
-  background: var(--red);
-  color: #fff6e4;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.howto-say--oppa {
-  border-color: #8cc084;
-  background: #e6f4e2;
-  color: #2f6a32;
-}
 .howto-gauge {
   position: absolute;
   left: 6px;
@@ -960,9 +943,150 @@
 .jeon-hud.v-topbar .kite-scores dd { min-width: 2.6em; }
 /* 게임 방법 그림: 카드 안에 버튼까지 다 들어오게 조금 낮게, 그림·조작 예시·글 사이 간격은 고르게 */
 .howto-card .howto-scene { gap: 8px; }
-.howto-card .howto-frame { height: min(176px, 23vh); }
+.howto-card .howto-frame { height: var(--howto-frame, 168px); }
 .howto-card .howto-icons,
 .howto-card .howto-missions { margin: 2px 0; }
 /* 결과 창: 실패하면 큰 점수는 남색(성공은 기본 남색 그대로, 신기록 테두리만 금색) */
 .jeon-result.rs-card .rs-big { color: var(--indigo); }
 .jeon-result.is-fail .rs-big { color: var(--indigo-soft); }
+
+/* ───── 미션 카드: 위쪽 안내 팝업(.jeon-notice)과 같은 디자인·같은 자리 ───── */
+.jeon-notice.jeon-mission {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.jeon-mission .jeon-mq {
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+.jeon-mission .jeon-mq.is-now {
+  padding: 1px 8px;
+  border: 2px solid var(--tan-deep);
+  background: #fff;
+  box-shadow: none;
+}
+.jeon-mission .jeon-mq + .jeon-mq::before {
+  margin: 0 4px 0 -2px;
+  color: var(--tan-deep);
+}
+/* 방금 깬 미션: 초록색으로 바뀌었다가 접히며 사라짐 */
+.jeon-mission .jeon-mq.is-done {
+  padding: 1px 8px;
+  border: 2px solid #5ea04f;
+  border-radius: 999px;
+  background: #dff3d6;
+  color: #2f6a32;
+  overflow: hidden;
+  animation: mq-done 1.2s ease-in forwards;
+}
+.jeon-mission .jeon-mq.is-done em {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 14px;
+  color: #2f6a32;
+}
+.jeon-mission .jeon-mq.is-done + .jeon-mq::before {
+  content: none;
+}
+@keyframes mq-done {
+  0% { transform: scale(1); max-width: 140px; opacity: 1; }
+  15% { transform: scale(1.12); }
+  30% { transform: scale(1); max-width: 140px; opacity: 1; }
+  100% { transform: scale(0.6); max-width: 0; padding: 0; border-width: 0; margin: 0; opacity: 0; }
+}
+/* 다른 안내는 미션 카드 아래에 */
+.jeon-notice.is-below {
+  top: 58px;
+}
+/* 먹는 동안은 이동 버튼이 잠김 */
+.jeon-move.is-locked {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+/* 꾹 누르기 버튼: 길게 눌러도 확대·선택·메뉴가 뜨지 않게 */
+.jeon-controls,
+.jeon-controls * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+/* 게임 방법 안의 미션 예시: 게임의 미션 카드와 같은 모양, 흐름 속에 놓기 */
+.howto-card .jeon-notice.howto-missions {
+  position: static;
+  margin: 2px auto;
+  animation: none;
+  max-width: 100%;
+}
+/* 게임 방법 조작 예시: 게임 예시 화면(그림 상자) 안 아래쪽 띠, 평평한 키 (실제 버튼처럼 보이지 않게) */
+.howto-card .howto-view {
+  flex-direction: column;
+  align-items: center;
+}
+.howto-padbox {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  border-top: 2px solid var(--tan);
+  background: rgba(255, 246, 228, 0.75);
+  pointer-events: none;
+}
+.howto-padbox__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--brown-soft);
+}
+.howto-padbox .howto-pad span {
+  height: 24px;
+  min-width: 30px;
+  border-width: 1px;
+  box-shadow: none;
+  font-size: 12px;
+}
+.howto-padbox .howto-pad span.is-on {
+  transform: none;
+}
+/* 게임 방법: 쪽마다 같은 크기 — 그림·전 줄·굵은 안내·설명 칸 높이 고정 → 글자·버튼 위치도 고정 */
+.howto-card .tut-body { overflow-y: auto; } /* 아주 작은 화면에서만 글이 스크롤 (쪽마다 크기는 같음) */
+.howto-card .howto-frame { height: var(--howto-frame, 168px); }
+.howto-card .howto-slot { margin: 0; }
+.howto-card .howto-slot--icons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+}
+.howto-card .howto-slot--lead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+.howto-card .howto-slot--lines {
+  align-content: start;
+  height: 104px;
+  margin: 0;
+}
+/* 줄바꿈(\n)은 그대로, 가로로 넘치지 않게 */
+.howto-card .tut-lines li {
+  white-space: pre-line;
+  text-align: center;
+}
+.howto-card,
+.howto-card .tut-body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.tut-overlay {
+  overflow-x: hidden;
+}
