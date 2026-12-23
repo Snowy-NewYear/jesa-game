@@ -1035,8 +1035,6 @@ export class Renderer {
     // 먹을 때는 소쿠리 쪽으로 몸을 쑥 숙인다 (팔을 뻗지 않음)
     const y = L.kidTop + (look.pose === 'walk' ? look.frame : look.pose === 'duck' ? -3 : 0);
     if ((look.pose === 'panic' && sim.kid.stun > KID.STUN - 0.8) || (look.pose === 'busted' && sim.phaseTime < 0.6)) x += Math.floor(sim.clock * 30) % 2 ? 1 : -1;
-    this.ctx.fillStyle = 'rgba(60,40,30,0.25)';
-    this.ctx.fillRect(x + 6, L.kidFeet - 1, KID_W - 12, 2);
     if (this.char && this.char.walk.naturalWidth > 0) {
       // 내 캐릭터 (마을 시트 32×32, 발끝을 아이 자리 발끝에 맞춤)
       const f = charFrame(this.char, look, sim.clock, sim.kid.smugT);
