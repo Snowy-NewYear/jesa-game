@@ -140,6 +140,12 @@ const walkF = (s: CharSheets, d: Dir, clock: number, dy = 0): CharFrame => ({
   dy,
 });
 
+/** 고른 칸이 '내 모습'(look.ts) 시트에서는 어느 줄(dir)·칸(frame)인지 */
+export function lookCell(s: CharSheets, f: CharFrame): { dir: Dir; frame: number } {
+  if (f.img === s.walk) return { dir: (f.sy / CELL) as Dir, frame: 1 + f.sx / CELL };
+  return { dir: ([0, 3, 1, 2] as const)[f.sx / CELL], frame: 0 };
+}
+
 /** 다른 캐릭터(오빠)용: 시트 칸을 그대로 고른다. dir 0 앞 · 1 왼쪽 · 2 오른쪽 · 3 뒤 */
 export function sheetFrame(s: CharSheets, kind: 'walk' | 'idle', dir: Dir, clock: number, dy = 0): CharFrame {
   return kind === 'walk' ? walkF(s, dir, clock, dy) : idleF(s, dir, dy);

@@ -9,7 +9,8 @@ import camAUrl from './assets/yard/o_camA.png';
 import camTree2Url from './assets/yard/o_camTree2.png';
 import plBUrl from './assets/yard/o_plB.png';
 import { loadMomArt, MOM_DY, MOM_FACE, MOM_HAND, MOM_HEAD_W, type MomArt } from './momArt';
-import { CELL, charFrame, loadCharSheets, type CharSheets } from './kidArt';
+import { CELL, charFrame, loadCharSheets, lookCell, type CharSheets } from './kidArt';
+import { drawLook, myLook } from './look';
 import { isEating, isFever, isFocus, isMouthFull, nearestSlot, sightView, type Sim } from './logic';
 import {
   buildJeon,
@@ -1038,7 +1039,14 @@ export class Renderer {
     if (this.char && this.char.walk.naturalWidth > 0) {
       // 내 캐릭터 (마을 시트 32×32, 발끝을 아이 자리 발끝에 맞춤)
       const f = charFrame(this.char, look, sim.clock, sim.kid.smugT);
-      this.ctx.drawImage(f.img, f.sx, f.sy, CELL, CELL, x + Math.floor((KID_W - CELL) / 2), y + (KID_H - CELL) - 1 + f.dy, CELL, CELL);
+      const cx = x + Math.floor((KID_W - CELL) / 2);
+      const cy = y + (KID_H - CELL) - 1 + f.dy;
+      // 마을에서 입은 옷까지 그대로 (마을에서 넘겨준 그림이 없으면 옷 없는 기본 모습)
+      const mine = myLook(this.char.animal);
+      if (mine) {
+        const c = lookCell(this.char, f);
+        drawLook(this.ctx, mine, c.dir, c.frame, cx, cy);
+      } else this.ctx.drawImage(f.img, f.sx, f.sy, CELL, CELL, cx, cy, CELL, CELL);
     } else this.ctx.drawImage(this.kidSprite(look), x, y);
   }
 
